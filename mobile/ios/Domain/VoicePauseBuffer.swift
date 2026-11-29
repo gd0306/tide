@@ -19,6 +19,18 @@ public struct VoicePauseBuffer: Sendable {
     }
     public mutating func finishSegment() { completed = text; partial = "" }
     public mutating func discardPartial() { partial = "" }
+    /// An empty recognition task is not a failed learner turn. Keep earlier final
+    /// segments and their quiet deadline, but never submit an errored partial.
+    public mutating func finishRecognitionSegment(error: NSError?) -> Bool {
+        if let error {
+            guard (error.domain == "kAFAssistantErrorDomain" && error.code == 1110) ||
+                  (error.domain == "SFSpeechErrorDomain" && error.code == 12) else { return false }
+            discardPartial()
+        } else {
+            finishSegment()
+        }
+        return true
+    }
     public mutating func speech(at now: TimeInterval) {
         guard now.isFinite, now >= 0 else { return }
         lastActivity = max(lastActivity ?? now, now)

@@ -2,6 +2,68 @@ import XCTest
 @testable import TideEnglishCore
 
 final class VoicePauseTests: XCTestCase {
+    func testEmptyRecognitionAfterFinalSegmentKeepsDeadlineAndCommitsOnlyOnce() {
+        for failure in [NSError(domain: "kAFAssistantErrorDomain", code: 1110),
+                        NSError(domain: "SFSpeechErrorDomain", code: 12)] {
+            var buffer = VoicePauseBuffer(seconds: 30)
+            var turn = VoiceTurnState()
+            let generation = turn.begin()
+            _ = buffer.update("hello", at: 1)
+            _ = turn.update(buffer.text, generation: generation)
+            XCTAssertTrue(buffer.finishRecognitionSegment(error: nil))
+            XCTAssertTrue(buffer.finishRecognitionSegment(error: failure))
+            _ = turn.update(buffer.text, generation: generation)
+            XCTAssertTrue(buffer.hasPendingInput)
+            XCTAssertEqual(buffer.remaining(at: 6), 25)
+            XCTAssertEqual(buffer.remaining(at: 30), 1)
+            XCTAssertEqual(buffer.remaining(at: 31), 0)
+            XCTAssertEqual(turn.commit(generation: generation), "hello")
+            XCTAssertNil(turn.commit(generation: generation))
+        }
+    }
+
+    func testEmptyRecognitionDiscardsErroredPartialAndAcceptsNextSegment() {
+        var buffer = VoicePauseBuffer(seconds: 20)
+        _ = buffer.update("I would like", at: 1)
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: nil))
+        _ = buffer.update("unreliable partial", at: 3)
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        XCTAssertEqual(buffer.text, "I would like")
+        _ = buffer.update("some coffee", at: 10)
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: nil))
+        XCTAssertEqual(buffer.text, "I would like some coffee")
+        XCTAssertEqual(buffer.remaining(at: 29), 1)
+        XCTAssertEqual(buffer.remaining(at: 30), 0)
+    }
+
+    func testOtherRecognitionFailuresRemainFatalAndResetCancelsRecoveredSpeech() {
+        var buffer = VoicePauseBuffer(seconds: 30)
+        _ = buffer.update("hello", at: 1)
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: nil))
+        for failure in [NSError(domain: "kAFAssistantErrorDomain", code: 1700),
+                        NSError(domain: "unrelated", code: 1110),
+                        NSError(domain: "SFSpeechErrorDomain", code: 2)] {
+            XCTAssertFalse(buffer.finishRecognitionSegment(error: failure))
+        }
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        buffer.reset()
+        XCTAssertFalse(buffer.hasPendingInput)
+        XCTAssertNil(buffer.remaining(at: 31))
+    }
+
+    func testEmptyRecognitionWithOnlyAnErroredPartialCannotCommitIt() {
+        var buffer = VoicePauseBuffer(seconds: 30)
+        var turn = VoiceTurnState()
+        let generation = turn.begin()
+        _ = buffer.update("unreliable partial", at: 1)
+        _ = turn.update(buffer.text, generation: generation)
+        XCTAssertTrue(buffer.finishRecognitionSegment(error: NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        _ = turn.update(buffer.text, generation: generation)
+        XCTAssertFalse(buffer.hasPendingInput)
+        XCTAssertNil(buffer.remaining(at: 31))
+        XCTAssertNil(turn.commit(generation: generation))
+    }
+
     func testVoiceActivityRestartsWaitEvenWithoutNewRecognitionText() {
         var buffer = VoicePauseBuffer(seconds: 10)
         XCTAssertTrue(buffer.update("I would like", at: 0))

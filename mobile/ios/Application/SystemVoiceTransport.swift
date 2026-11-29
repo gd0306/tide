@@ -420,8 +420,8 @@ import CoreMedia
             Task { @MainActor [weak self] in
                 guard let self, self.started, self.recognitionID == id, !self.muted, !self.waiting else { return }
                 if let text { self.updateTranscript(text, generation: generation, id: id) }
-                if final {
-                    self.pauseBuffer.finishSegment()
+                if (final || failed), self.pauseBuffer.finishRecognitionSegment(error: final ? nil : error as NSError?) {
+                    _ = self.turn.update(self.pauseBuffer.text, generation: generation)
                     self.stopRecognition(preservingInput: true)
                     self.restartTask = Task { [weak self] in
                         do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
