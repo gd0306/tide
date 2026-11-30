@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>潮语 Tide — 原生多端 AI 语言学习伙伴</title>
+    <meta name="description" content="潮语 Tide 是一款原生 iOS 与 Android AI 语言学习应用。支持实时语音对话、双语字幕、情境查词与即时翻译，自带 API Key（BYOK），学习记录完全本地优先。">
+    <link rel="canonical" href="https://tide.gd306.cn/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="潮语 Tide — 原生多端 AI 语言学习伙伴">
+    <meta property="og:description" content="自然对话，是最好的语言老师。SwiftUI 与 Jetpack Compose 原生打造，BYOK 本地优先。">
+    <meta property="og:url" content="https://tide.gd306.cn/">
+    <meta property="og:image" content="https://tide.gd306.cn/assets/social-preview.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="assets/app-icon.png">
+    <link rel="apple-touch-icon" href="assets/app-icon.png">
+    <link rel="preload" as="image" href="assets/screenshots/zh-CN/talk.png">
+    <script>
+        (() => {
+            let mode = "system";
+            try {
+                const q = new URLSearchParams(window.location.search).get("theme");
+                const saved = localStorage.getItem("tide-theme");
+                if (q === "light" || q === "dark" || q === "system") mode = q;
+                else if (saved === "light" || saved === "dark" || saved === "system") mode = saved;
+            } catch (_) {}
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+            const root = document.documentElement;
+            root.dataset.themeMode = mode;
+            root.dataset.theme = resolved;
+            root.style.colorScheme = resolved;
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=20261130-1">
+    <script src="app.js?v=20261130-1" defer></script>
+</head>
+<body>
+    <a class="skip-link" href="#main"><span data-i18n="skipLink">跳到主要内容</span></a>
+
+    <!-- Floating Capsule Navigation Bar -->
+    <header class="site-header">
+        <div class="nav-inner">
+            <a class="brand" href="#top" aria-label="潮语 Tide">
+                <img src="assets/app-icon.png" alt="" width="28" height="28">
+                <span data-i18n="brandName">潮语 Tide</span>
+            </a>
+            <nav aria-label="主要导航 / Main navigation">
+                <a href="#experience"><span data-i18n="navExperience">体验</span></a>
+                <a href="#themes"><span data-i18n="navThemes">主题</span></a>
+                <a href="#architecture"><span data-i18n="navArchitecture">架构</span></a>
+                <a href="#install"><span data-i18n="navInstall">安装</span></a>
+            </nav>
+            <div class="nav-actions">
+                <div class="theme-switcher" role="radiogroup" aria-label="外观主题" data-theme-group>
+                    <span class="theme-indicator" aria-hidden="true"></span>
+                    <button type="button" role="radio" aria-checked="true" data-theme-option="system" title="跟随系统" aria-label="跟随系统">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" data-theme-option="light" tabindex="-1" title="浅色模式" aria-label="浅色模式">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" data-theme-option="dark" tabindex="-1" title="深色模式" aria-label="深色模式">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+                    </button>
+                </div>
+                <button type="button" class="language-toggle" aria-label="Switch to English" data-language>
+                    <span>EN</span>
+                </button>
+                <a class="github-link" href="https://github.com/gd0306/tide" target="_blank" rel="noopener" aria-label="GitHub Repository">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"></path></svg>
+                </a>
+                <a class="button button-small" href="#install">
+                    <span data-i18n="navCta">开始使用</span>
+                </a>
+            </div>
+        </div>
+        <div class="nav-progress" aria-hidden="true"></div>
+    </header>
+
+    <main id="main">
+        <!-- Hero Section with Antigravity Orbital Field -->
+        <div class="hero-shell">
+            <canvas id="gravity-canvas" class="gravity-canvas" aria-hidden="true"></canvas>
+
+            <section class="hero section-wrap" id="top">
+                <div class="hero-copy">
+                    <div class="announcement-pill">
+                        <span class="badge-dot" aria-hidden="true"></span>
+                        <span data-i18n="announcement">✦ 潮语 Tide · iOS 26.1+ (SwiftUI) 与 Android 8.0+ (Compose)</span>
+                    </div>
+
+                    <h1 data-i18n="heroTitle">自然对话，
+是最好的语言老师。</h1>
+
+                    <p data-i18n="heroDesc" class="hero-description">实时双语语音对话、情境查词与即时翻译。
+自带模型 API Key，学习记录完全留在本地设备。</p>
+
+                    <div class="hero-actions">
+                        <a class="button" href="#install">
+                            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 9.8 7.8 4 10l5.8 2.2L12 18l2.2-5.8L20 10l-5.8-2.2L12 2Zm7 14-1 2.6-2.6 1L18 20.6l1 2.4 1-2.4 2.6-1-2.6-1-1-2.6Z"/></svg>
+                            <span data-i18n="heroPrimaryCta">AI Agent 一键安装</span>
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                        </a>
+
+                        <a class="button button-secondary" href="https://github.com/gd0306/tide" target="_blank" rel="noopener">
+                            <svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+                            <span data-i18n="heroSecondaryCta">浏览 GitHub 源码</span>
+                        </a>
+                    </div>
+
+                    <p class="hero-platforms" data-i18n="heroMeta">iOS / Android 原生客户端 · 本地优先 · BYOK · MIT 开源</p>
+                </div>
+
+                <!-- Hero Weightless Interactive Phone Stage -->
+                <div class="hero-art" data-active-stage="0">
+                    <div class="material-stage">
+                        <div class="stage-aura" aria-hidden="true"></div>
+                        <div class="stage-orbit-ring" aria-hidden="true"></div>
+
+                        <div id="stage-preview" role="tabpanel" aria-labelledby="stage-tab-0">
+                            <div class="phone-frame">
+                                <div class="phone-island" aria-hidden="true"></div>
+                                <img
+                                    class="hero-screen"
+                                    id="stage-image"
+                                    src="assets/screenshots/zh-CN/talk.png"
+                                    data-shot="talk"
+                                    alt="潮语实时双语对话界面"
+                                    width="1206"
+                                    height="2622"
+                                    fetchpriority="high"
+                                >
+                            </div>
+                        </div>
+
+                        <div class="stage-controls">
+                            <div role="tablist" class="material-tabs" aria-label="界面场景预览 / Screen preview">
+                                <span class="tab-indicator" aria-hidden="true"></span>
+                                <button type="button" role="tab" aria-selected="true" aria-controls="stage-preview" id="stage-tab-0" data-stage="0">
+                                    <span data-i18n="tabTalk">实时对话</span>
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" aria-controls="stage-preview" id="stage-tab-1" data-stage="1" tabindex="-1">
+                                    <span data-i18n="tabThemes">主题网格</span>
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" aria-controls="stage-preview" id="stage-tab-2" data-stage="2" tabindex="-1">
+                                    <span data-i18n="tabWords">词汇速译</span>
+                                </button>
+                            </div>
+                            <p id="stage-caption" aria-live="polite" data-i18n="captionTalk">11 种语言双语字幕，支持实时语音与温和纠错。</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Bento Grid: Core Experience -->
+        <section class="section-wrap" id="experience">
+            <div class="section-heading-wrap reveal-item">
+                <h2 data-i18n="expTitle">沉浸开口，
+把每一次对话变成积累。</h2>
+                <p data-i18n="expSubtitle">从原生低延迟语音流到端侧智能降级，从语境查词到无感生词复习，一切围绕自然交流设计。</p>
+            </div>
+
+            <div class="bento-grid" data-spotlight-group>
+                <!-- Bento 1: Real-time Voice & Bilingual Conversation (Span 12) -->
+                <div class="bento-card bento-col-12 launcher-bento reveal-item">
+                    <div class="launcher-copy">
+                        <span class="bento-eyebrow" data-i18n="bento1Eyebrow">VOICE &amp; DIALOGUE</span>
+                        <h3 data-i18n="bento1Title">原生实时语音，
+全模型智能衔接。</h3>
+                        <p data-i18n="bento1Desc">接入 OpenAI WebRTC 与 GLM / Gemini WebSocket 原生实时音频流；切换至 DeepSeek 或自定义纯文本端点时，自动衔接端侧语音识别、文本模型与离线 TTS 朗读。</p>
+                        <ul class="simple-list">
+                            <li data-i18n="bento1Li1">学习语言与释义母语独立解耦，支持 11 种语言双语字幕。</li>
+                            <li data-i18n="bento1Li2">支持自由调整回复停顿时长，轻触对话中的单词即可即时查义。</li>
+                            <li data-i18n="bento1Li3">随时可切换键盘输入，弱网或静音场景同样保持流畅节奏。</li>
+                        </ul>
+
+                        <!-- Interactive ConversationHalo Widget inspired by Tide Design.swift -->
+                        <div class="halo-widget" data-halo-widget>
+                            <div class="halo-header">
+                                <span class="halo-status" data-halo-label data-i18n="haloSpeaking">潮语正在回应 · 点击切换状态</span>
+                                <button type="button" class="halo-toggle" data-halo-toggle>
+                                    <span data-i18n="haloBtn">切换波形</span>
+                                </button>
+                            </div>
+                            <div class="halo-bars" aria-hidden="true" data-halo-bars></div>
+                        </div>
+                    </div>
+
+                    <div class="media-frame phone-showcase">
+                        <button class="image-button" type="button" data-zoom aria-label="查看大图 / Enlarge">
+                            <img
+                                src="assets/screenshots/zh-CN/themes.png"
+                                data-shot="themes"
+                                alt="潮语对话主题网格界面"
+                                data-i18n-alt="themesAlt"
+                                width="1206"
+                                height="2622"
+                                loading="lazy"
+                            >
+                            <span class="zoom-mark" aria-hidden="true">+</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bento 2: Inline Quick Translation (Span 6) -->
+                <div class="bento-card bento-col-6 feature-split-card reveal-item">
+                    <div>
+                        <span class="bento-eyebrow" data-i18n="bento2Eyebrow">QUICK TRANSLATION</span>
+                        <h3 data-i18n="bento2Title">词汇页即时翻译</h3>
+                        <p data-i18n="bento2Desc">固定在词汇页顶部的紧凑查询栏，支持语言互换、复制、重试与停顿自动翻译（单次至多 2,000 字符），严格作为辅助参考，不干扰生词掌握度评分。</p>
+                        <div class="mini-chips">
+                            <span data-i18n="chip1">停顿即译</span>
+                            <span data-i18n="chip2">双向互换</span>
+                            <span data-i18n="chip3">零统计污染</span>
+                        </div>
+                    </div>
+                    <div class="media-frame compact-phone-frame">
+                        <button class="image-button" type="button" data-zoom aria-label="查看大图 / Enlarge">
+                            <img
+                                src="assets/screenshots/zh-CN/vocabulary.png"
+                                data-shot="vocabulary"
+                                alt="潮语生词本与即时翻译界面"
+                                data-i18n-alt="vocabAlt"
+                                width="1206"
+                                height="2622"
+                                loading="lazy"
+                            >
+                            <span class="zoom-mark" aria-hidden="true">+</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bento 3: Native Themes Switcher (Paper / Midnight / Grove) (Span 6) -->
+                <div class="bento-card bento-col-6 feature-split-card reveal-item" id="themes">
+                    <div>
+                        <span class="bento-eyebrow" data-i18n="bento3Eyebrow">NATIVE PALETTES</span>
+                        <h3 data-i18n="bento3Title">纸页、夜读与林间</h3>
+                        <p data-i18n="bento3Desc">纯 SwiftUI 与 Jetpack Compose 原生绘制，内置三款温和护眼的阅读主题与独立中英界面语言，从晨光到深夜都能静心练习。</p>
+
+                        <!-- Interactive Tide Theme Previewer -->
+                        <div class="tide-palette-box" data-tide-palette="paper">
+                            <div class="palette-tabs" role="tablist" aria-label="Tide App 主题色板">
+                                <button type="button" role="tab" aria-selected="true" data-palette="paper">
+                                    <span class="swatch-dot swatch-paper"></span>
+                                    <span data-i18n="themePaper">纸页 Paper</span>
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" data-palette="midnight">
+                                    <span class="swatch-dot swatch-midnight"></span>
+                                    <span data-i18n="themeMidnight">夜读 Midnight</span>
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" data-palette="grove">
+                                    <span class="swatch-dot swatch-grove"></span>
+                                    <span data-i18n="themeGrove">林间 Grove</span>
+                                </button>
+                            </div>
+                            <div class="palette-preview-card">
+                                <div class="palette-preview-line">¡Un café con leche, por favor!</div>
+                                <div class="palette-preview-sub" data-i18n="paletteSub">温和的字距与纸墨质感，让注意力留在语言本身。</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="media-frame compact-phone-frame">
+                        <button class="image-button" type="button" data-zoom aria-label="查看大图 / Enlarge">
+                            <img
+                                src="assets/screenshots/zh-CN/settings.png"
+                                data-shot="settings"
+                                alt="潮语模型与外观设置界面"
+                                data-i18n-alt="settingsAlt"
+                                width="1206"
+                                height="2622"
+                                loading="lazy"
+                            >
+                            <span class="zoom-mark" aria-hidden="true">+</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bento 4: Privacy & Local-First Architecture (Span 12) -->
+                <div class="bento-card bento-col-12 privacy-bento reveal-item">
+                    <div class="privacy-copy">
+                        <span class="bento-eyebrow" data-i18n="bento4Eyebrow">LOCAL-FIRST &amp; BYOK</span>
+                        <h3 data-i18n="bento4Title">数据留在你的手里，
+密钥直连模型商。</h3>
+                        <p data-i18n="bento4Desc">潮语默认关闭所有应用内账户登录、云同步与托管内购，把控制权完整交还给学习者。</p>
+                    </div>
+
+                    <div class="privacy-grid">
+                        <div class="privacy-card">
+                            <h4 data-i18n="pCard1Title">🔑 自带密钥（BYOK）</h4>
+                            <p data-i18n="pCard1Desc">设备直连 OpenAI、DeepSeek、智谱 GLM、Google Gemini 或兼容端点，无第三方代理中转与额外加价。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="pCard2Title">🔒 本地沙箱隔离</h4>
+                            <p data-i18n="pCard2Desc">API Key 独立加密保存在系统钥匙串/安全存储，变更服务商或自定义地址需显式重新确认。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="pCard3Title">🚀 开箱即用免登录</h4>
+                            <p data-i18n="pCard3Desc">不要求注册账号，不收集对话记录或原始麦克风录音。填入自己的模型 Key 即可开始第一次练习。</p>
+                        </div>
+                        <div class="privacy-card">
+                            <h4 data-i18n="pCard4Title">💾 JSON 备份与迁移</h4>
+                            <p data-i18n="pCard4Desc">对话记录、生词卡片与能力证据均可随时导出为标准 JSON 文件，跨设备手动恢复，不含密钥。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Architecture & Provider Matrix -->
+        <section class="section-wrap gestures-section" id="architecture">
+            <div class="section-heading-wrap reveal-item">
+                <h2 data-i18n="archTitle">多模型协同，
+跨端契约严格对齐。</h2>
+                <p data-i18n="archSubtitle">一套统一的教学域规范，同时驱动 Swift 6 与 Kotlin Compose 客户端。</p>
+            </div>
+
+            <div class="gestures-grid" data-spotlight-group>
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">WebRTC</span>
+                        <h4>OpenAI Realtime</h4>
+                    </div>
+                    <p data-i18n="cap1Desc">原生低延迟 WebRTC 语音流直连，自然插话与流畅轮次切换。</p>
+                </article>
+
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">WebSocket</span>
+                        <h4>Gemini &amp; Zhipu GLM</h4>
+                    </div>
+                    <p data-i18n="cap2Desc">原生 WebSocket 实时语音会话支持，连接过期后可平滑重建会话。</p>
+                </article>
+
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">Fallback</span>
+                        <h4>DeepSeek &amp; Custom</h4>
+                    </div>
+                    <p data-i18n="cap3Desc">任意 OpenAI 兼容文本端点均可使用端侧语音识别与系统 TTS 朗读。</p>
+                </article>
+
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">11 Langs</span>
+                        <h4 data-i18n="cap4Title">独立学习与释义语言</h4>
+                    </div>
+                    <p data-i18n="cap4Desc">支持英语、西班牙语、日语、法语、德语、韩语、中文等 11 种语言互配。</p>
+                </article>
+
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">Context</span>
+                        <h4 data-i18n="cap5Title">轻触查词与温和纠错</h4>
+                    </div>
+                    <p data-i18n="cap5Desc">对话中点击任意生词查看语境释义，系统温和记录语法建议而非打断思路。</p>
+                </article>
+
+                <article class="gesture-card reveal-item">
+                    <div class="gesture-header">
+                        <span class="gesture-icon-pill">Verified</span>
+                        <h4 data-i18n="cap6Title">共享契约与回归验证</h4>
+                    </div>
+                    <p data-i18n="cap6Desc">iOS 与 Android 共用教学契约、词库导出脚本与自动化一致性校验。</p>
+                </article>
+            </div>
+        </section>
+
+        <!-- Technical Accordion -->
+        <section class="section-wrap details-section">
+            <div class="accordion-list reveal-item">
+                <details class="feature-detail">
+                    <summary>
+                        <span data-i18n="det1Title">语音传输、硬件路由与降级细节</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="det1Li1">原生实时音频模型由所选服务商能力决定，可在设置中与常规文本模型独立配置。</li>
+                        <li data-i18n="det1Li2">Android 端语音轮次对话需 Android 12+ 且系统具备本地语音识别与离线 TTS 引擎，否则自动保持文字输入可用。</li>
+                        <li data-i18n="det1Li3">推荐使用真机体验麦克风硬件降噪与蓝牙耳机音频路由；来电或切换耳机后会自动同步会话状态。</li>
+                    </ul>
+                </details>
+
+                <details class="feature-detail">
+                    <summary>
+                        <span data-i18n="det2Title">本地存储、独立沙箱与数据迁移</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="det2Li1">iOS 默认 Bundle ID 为 cn.gd306.tideenglish.ios，Android 为 cn.gd306.tideenglish.android，拥有完全独立的沙箱存储。</li>
+                        <li data-i18n="det2Li2">历史对话、词汇卡和能力记录均保存于本地，升级或换机时可通过 JSON 备份导出并在新设备导入恢复。</li>
+                        <li data-i18n="det2Li3">学习备份文件不包含任何 API Key；导入恢复后在设置中重新填入自己的密钥即可继续使用。</li>
+                    </ul>
+                </details>
+
+                <details class="feature-detail">
+                    <summary>
+                        <span data-i18n="det3Title">开源仓库结构与可选服务边界</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <ul>
+                        <li data-i18n="det3Li1">仓库包含 mobile/ios（SwiftUI + SwiftPM 核心包）、mobile/android（Jetpack Compose）、packages/contracts 与 tools/ 验证脚本。</li>
+                        <li data-i18n="det3Li2">server/accounts 与 server/gateway 仅作为可选自建服务源码保留，客户端默认不连接任何托管账号或内购服务。</li>
+                        <li data-i18n="det3Li3">完整代码以 MIT License 开源，不含私人密钥、签名证书或个人构建缓存。</li>
+                    </ul>
+                </details>
+            </div>
+        </section>
+
+        <!-- Install & Quickstart Section -->
+        <section class="download-section" id="install">
+            <canvas id="download-canvas" class="download-canvas" aria-hidden="true"></canvas>
+            <div class="section-wrap">
+                <div class="download-heading reveal-item">
+                    <h2 data-i18n="installTitle">把潮语 Tide
+装上你的手机。</h2>
+                    <div class="release-note">
+                        <span class="version-pill">Swift 6 · Compose · MIT</span>
+                        <span class="release-check" data-i18n="installNote">开源源码构建 · 零云端依赖</span>
+                    </div>
+                </div>
+
+                <!-- Highlighted AI Agent Installer Card -->
+                <div class="bento-card agent-install-card reveal-item" data-spotlight-group>
+                    <div class="agent-install-head">
+                        <div>
+                            <span class="bento-eyebrow" data-i18n="agentEyebrow">RECOMMENDED · AGENTIC INSTALL</span>
+                            <h3 data-i18n="agentTitle">让 AI Agent 自动帮你编译并安装到手机</h3>
+                            <p data-i18n="agentDesc">如果你使用 Antigravity、Claude Code 或 Cursor 等具备终端能力的 AI 助手，只需连接手机并发送下方提示词，Agent 会自动完成环境校验、工程生成、测试与真机安装。</p>
+                        </div>
+                        <button type="button" class="button" data-copy-target="agent-prompt-text">
+                            <span data-i18n="copyPromptBtn" data-copy-label>复制安装提示词</span>
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        </button>
+                    </div>
+                    <pre class="prompt-box"><code id="agent-prompt-text">Help me build, install and launch Tide on my iPhone or Android phone from https://github.com/gd0306/tide.
+
+Clone the repository into a new local folder, or use this checkout if already open. Read AGENTS.md, README.md, docs/development/build-and-test.md and the matching guide: docs/guides/iphone.md or docs/guides/android.md.
+
+For iPhone, check Xcode and iOS tools, resolve pinned dependencies, run offline Swift core tests and build the Simulator target. Guide me through Apple Account and signing-team setup when needed. For Android, check JDK/SDK/adb and run the Gradle unit tests, lint and debug build described in the guide.
+
+Detect my connected phone, build for that device, install and launch the app. Keep all in-app account sign-in, managed services, hosted trials and purchases disabled. Never ask for my API key in chat; I will enter my key in Settings &gt; Model &amp; API key.</code></pre>
+                </div>
+
+                <!-- Dual Platform Manual Build Cards -->
+                <div class="download-grid" data-spotlight-group>
+                    <article class="download-platform reveal-item">
+                        <div class="os-logo" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><path d="M16.8 12.7c0-2 1.6-3 1.7-3.1-1-1.4-2.5-1.6-3.1-1.6-1.3-.1-2.5.8-3.2.8-.6 0-1.6-.8-2.7-.7-1.4 0-2.8.9-3.5 2.1-1.5 2.6-.4 6.5 1 8.6.7 1 1.5 2.1 2.6 2 1 0 1.4-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2 .8-1.1 1.1-2.2 1.2-2.3-.1 0-2.2-.9-2.2-3.3ZM14.6 6.7c.6-.8 1.1-1.9 1-3-.9.1-2 .6-2.7 1.4-.6.6-1.2 1.8-1 2.9 1 .1 2-.5 2.7-1.3Z"></path></svg>
+                        </div>
+                        <h3>iOS · SwiftUI</h3>
+                        <p data-i18n="iosSub">生成 Xcode 工程并运行至 iPhone</p>
+                        <pre class="cmd-box"><code id="ios-cmd">git clone https://github.com/gd0306/tide.git
+cd tide &amp;&amp; python3 tools/generate_project.py
+open mobile/ios/TideEnglish.xcodeproj</code></pre>
+                        <button type="button" class="button button-secondary download-link" data-copy-target="ios-cmd">
+                            <span data-i18n="copyIosBtn" data-copy-label>复制 iOS 构建命令</span>
+                        </button>
+                        <p data-i18n="iosReq" class="download-requirements">Xcode (iOS 26.1 SDK) · Swift 6 · 个人 Apple 账号签名</p>
+                    </article>
+
+                    <article class="download-platform reveal-item">
+                        <div class="os-logo" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.81 10.81 0 0 0 1 18h22a10.81 10.81 0 0 0-5.4-8.52ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg>
+                        </div>
+                        <h3>Android · Compose</h3>
+                        <p data-i18n="androidSub">Gradle 编译 Debug APK 并安装</p>
+                        <pre class="cmd-box"><code id="android-cmd">cd mobile/android
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
+                        <button type="button" class="button button-secondary download-link" data-copy-target="android-cmd">
+                            <span data-i18n="copyAndroidBtn" data-copy-label>复制 Android 构建命令</span>
+                        </button>
+                        <p data-i18n="androidReq" class="download-requirements">JDK 17 · Android 8.0+ (API 26) · 语音推荐 Android 12+</p>
+                    </article>
+                </div>
+
+                <div class="download-support reveal-item">
+                    <a href="https://github.com/gd0306/tide" target="_blank" rel="noopener">
+                        <span data-i18n="linkRepo">GitHub 仓库</span>
+                    </a>
+                    <a href="https://github.com/gd0306/tide/blob/main/docs/guides/iphone.md" target="_blank" rel="noopener">
+                        <span data-i18n="linkIosGuide">iPhone 部署指南</span>
+                    </a>
+                    <a href="https://github.com/gd0306/tide/blob/main/docs/guides/android.md" target="_blank" rel="noopener">
+                        <span data-i18n="linkAndroidGuide">Android 部署指南</span>
+                    </a>
+                    <a href="https://github.com/gd0306/tide/blob/main/docs/guides/models-and-voice.md" target="_blank" rel="noopener">
+                        <span data-i18n="linkModelsGuide">模型与语音说明</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- FAQ Section -->
+        <section class="section-wrap faq-section">
+            <div class="section-heading-wrap reveal-item">
+                <h2 data-i18n="faqTitle">常见问题</h2>
+            </div>
+
+            <div class="faq-list reveal-item">
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="faq1Q">必须登录账号或购买订阅才能用吗？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="faq1A">不需要。潮语默认完全关闭应用内登录、云同步和内购功能。你只需选择学习语言与母语释义语言，在设置中填入自己的模型 API Key（OpenAI / DeepSeek / GLM / Gemini 或兼容端点）即可直接开始对话练习。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="faq2Q">DeepSeek 等纯文本模型也能进行语音练习吗？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="faq2A">可以。OpenAI、GLM 与 Gemini 支持原生实时音频流；对于纯文本模型，潮语会自动衔接「设备端语音识别 + 文本模型回复 + 系统离线 TTS 朗读」，并随时支持键盘文字输入。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="faq3Q">如何迁移或备份自己的学习数据？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="faq3A">所有对话和词汇卡都保存在设备本机沙箱内。你可以在设置中导出完整 JSON 备份并在新设备恢复；为安全起见，备份不包含 API Key。更新安装时请保留原有签名和标识符，切勿通过卸载覆盖以免丢失本地记录。</p>
+                </details>
+
+                <details class="faq">
+                    <summary>
+                        <span data-i18n="faq4Q">为什么目前采用源码构建而不是直接下载商店版本？</span>
+                        <span class="detail-plus" aria-hidden="true"></span>
+                    </summary>
+                    <p data-i18n="faq4A">潮语以纯开源 BYOK 方式优先交付完整源码与真机自动化安装提示词。你可以用个人 Apple 账号通过 Xcode 免费安装到自己的 iPhone，或直接通过 Gradle 编译安装到 Android 手机，完全透明可控。</p>
+                </details>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <div class="footer-top">
+                <a class="brand" href="#top">
+                    <img src="assets/app-icon.png" alt="" width="26" height="26">
+                    <span data-i18n="brandName">潮语 Tide</span>
+                </a>
+                <a href="https://www.gd306.cn/" class="text-link">
+                    <span>gd306.cn</span>
+                    <span aria-hidden="true">↗</span>
+                </a>
+            </div>
+            <div class="footer-bottom">
+                <span data-i18n="footerCopy">© 2026 gd306 · 潮语 Tide · MIT License</span>
+                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener" id="filing-link">陕ICP备2021013243号-1</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Zoomable Media Dialog -->
+    <dialog class="media-dialog" aria-label="产品截图预览 / Screenshot preview">
+        <button type="button" class="dialog-close" data-close aria-label="关闭 / Close">×</button>
+        <div class="dialog-body"></div>
+        <p class="dialog-caption"></p>
+    </dialog>
+</body>
+</html>

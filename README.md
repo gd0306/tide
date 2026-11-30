@@ -5,10 +5,11 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README-CN.md">简体中文</a>
+  <strong>English</strong> | <a href="README-CN.md">简体中文</a> · <a href="https://tide.gd306.cn">Project Homepage</a>
 </p>
 
 <p align="center">
+  <a href="https://tide.gd306.cn"><img src="https://img.shields.io/badge/Website-tide.gd306.cn-0ea5e9" alt="Website" /></a>
   <img src="https://img.shields.io/badge/iOS-26.1%2B%20%7C%20Swift%206-orange?logo=apple" alt="iOS" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20%7C%20Compose-green?logo=android" alt="Android" />
   <img src="https://img.shields.io/badge/Privacy-Local--First%20%2F%20BYOK-blue" alt="Privacy" />
@@ -49,7 +50,7 @@ The repository includes a **SwiftUI** iOS client, a **Jetpack Compose** Android 
 
 - 🎙️ **Real-Time Voice Conversations**
   - **Native Real-Time Audio**: Low-latency voice streaming using native WebRTC for OpenAI, and native WebSockets for GLM and Gemini.
-  - **Intelligent Fallback**: For text-centric models (such as DeepSeek or custom LLMs), the app gracefully falls back to on-device speech recognition, LLM text generation, and system offline text-to-speech (TTS), with keyboard typing always available.
+  - **Intelligent Fallback & Pause Control**: For text-centric models (such as DeepSeek or custom LLMs), the app gracefully falls back to on-device speech recognition, LLM text generation, and system offline text-to-speech (TTS), with configurable pause tiers before replies and keyboard typing always available.
 - ⚡ **Inline Quick Translation**
   - A compact search-and-translate bar pinned to the top of the vocabulary screen. Expands on tap to offer language pickers, swap, copy, and retry.
   - Automatically translates after a brief typing pause (up to 2,000 characters). Operates strictly as a reference tool without altering your vocabulary mastery ratings or review stats.
@@ -91,6 +92,7 @@ tide/
 │   ├── contracts/           # Cross-platform contract specifications
 │   └── fixtures/            # Shared regression test fixtures
 ├── tools/                   # Project generators, content exporters, and consistency checks
+├── website/                 # Static project homepage (deployed to tide.gd306.cn)
 ├── distribution/            # Release templates and example catalog data
 └── docs/                    # User, development, architecture, and operations documentation
 ```
@@ -209,7 +211,10 @@ python3 tools/export_android_content.py --check
 # 3. Check Swift/Kotlin cross-platform data contract alignment
 python3 tools/check_cross_platform.py
 
-# 4. Run native iOS Swift package tests
+# 4. Check generated public metadata consistency
+python3 tools/generate_public_information.py --check
+
+# 5. Run native iOS Swift package tests
 swift test --package-path mobile/ios
 ```
 
@@ -229,6 +234,7 @@ Tide was previously named Tide English. The public repository is now [`gd0306/ti
 
 ## Deployment and Production Notes
 
+- **Project Homepage**: The open-source project homepage lives in [`website/`](website/index.html) and is published at [tide.gd306.cn](https://tide.gd306.cn).
 - **Example Domains & Catalog**: Release templates, sample products, and `.example` URLs in this repository serve as structural examples. They are not deployed publicly and do not indicate a live published app.
 - **Self-Hosted Accounts (Optional)**: If you need optional email sign-in, you can deploy `server/accounts` and explicitly enable it via environment configuration. See the [account service guide](docs/operations/accounts.md). Account services are strictly decoupled from local learning records and do not sync learning data.
 

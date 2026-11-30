@@ -1,16 +1,15 @@
 # 潮语 Tide
 
-多语言学习伙伴。
-
 <p align="center">
   <strong>原生多端 AI 语言学习应用，让自然对话成为最好的语言老师。</strong>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+  <a href="README.md">English</a> | <strong>简体中文</strong> · <a href="https://tide.gd306.cn">项目主页</a>
 </p>
 
 <p align="center">
+  <a href="https://tide.gd306.cn"><img src="https://img.shields.io/badge/Website-tide.gd306.cn-0ea5e9" alt="Website" /></a>
   <img src="https://img.shields.io/badge/iOS-26.1%2B%20%7C%20Swift%206-orange?logo=apple" alt="iOS" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20%7C%20Compose-green?logo=android" alt="Android" />
   <img src="https://img.shields.io/badge/Privacy-Local--First%20%2F%20BYOK-blue" alt="Privacy" />
@@ -41,7 +40,7 @@
   <a href="docs/assets/screenshots/ios/zh-CN/settings.png"><img src="docs/assets/screenshots/ios/zh-CN/settings.png" width="23%" alt="模型与主题设置" /></a>
 </p>
 <p align="center">
-  <sub>从左至右：双语对话 · 丰富主题 · 词汇与即时翻译 · 模型与外观设置（Midnight 深色主题）</sub><br />
+  <sub>从左至右：双语对话 · 丰富主题 · 词汇与即时翻译 · 模型与外观设置（夜读 Midnight 深色主题）</sub><br />
   <sub>👉 查看 <a href="README.md#screenshots">英文界面截图</a> · <a href="docs/assets/screenshots/README.md">截图拍摄与复现说明</a></sub>
 </p>
 
@@ -51,7 +50,7 @@
 
 - 🎙️ **实时语音与对话练习**
   - **原生超低延迟语音**：支持 OpenAI WebRTC、GLM 与 Gemini WebSocket 原生实时音频对话。
-  - **智能语音降级机制**：对于 DeepSeek 等纯文本模型，自动降级为「端侧语音识别 + 文本模型生成 + 系统 TTS 离线朗读」；在设备不支持语音的环境下自动保留文字输入。
+  - **智能语音降级与停顿调节**：对于 DeepSeek 等纯文本模型，自动降级为「端侧语音识别 + 文本模型生成 + 系统 TTS 离线朗读」；支持自由调节回复前停顿时长，在设备不支持语音的环境下自动保留文字输入。
 - ⚡ **词汇页即时翻译**
   - 词汇列表顶部提供常驻紧凑翻译框，展开时提供语言选择、互换、复制与重试工具，输入停顿后自动翻译（单次最高 2,000 字符）。
   - 纯粹作为辅助查询工具，即查即用，不影响生词掌握度与复习进度统计。
@@ -63,7 +62,7 @@
   - 交互式轻触查词、语境释义、即时语法纠错、学习目标追踪与能力评级，各语种学习记录互不干扰。
 - 🎨 **原生质感与多主题定制**
   - 纯原生 UI 编写（iOS SwiftUI + Android Compose），极致流畅动效。
-  - 内置 **Paper（纸张）**、**Midnight（夜间）** 与 **Grove（林荫）** 三款精致主题，支持中/英双语界面。
+  - 内置 **纸页（Paper）**、**夜读（Midnight）** 与 **林间（Grove）** 三款精致主题，支持中/英双语界面。
 - 💾 **本地优先与自由备份**
   - 数据 100% 掌握在自己手中。提供完备的 JSON 备份导出与导入恢复功能，方便在设备间自由迁移。
 
@@ -93,6 +92,7 @@ tide/
 │   ├── contracts/           # 跨端共享的数据与协议规范
 │   └── fixtures/            # 跨平台回归测试数据集
 ├── tools/                   # 工程生成、字典导出及跨平台一致性检查脚本
+├── website/                 # 项目静态主页源码（部署至 tide.gd306.cn）
 ├── distribution/            # 发布模板与示例配置目录
 └── docs/                    # 完整的使用指南、开发架构与运维文档
 ```
@@ -212,7 +212,10 @@ python3 tools/export_android_content.py --check
 # 3. 运行 Swift 与 Kotlin 跨平台数据契约检查
 python3 tools/check_cross_platform.py
 
-# 4. 运行 iOS Swift 核心测试
+# 4. 验证客户端公开元数据一致性
+python3 tools/generate_public_information.py --check
+
+# 5. 运行 iOS Swift 核心测试
 swift test --package-path mobile/ios
 ```
 
@@ -232,6 +235,7 @@ swift test --package-path mobile/ios
 
 ## 发布与商用配置说明
 
+- **项目主页**：开源项目主页源码位于 [`website/`](website/index.html)，访问地址为 [tide.gd306.cn](https://tide.gd306.cn)。
 - **示例域名与商品**：仓库中的发布配置模板、`.example` 域名以及商品价格仅作为配置结构示例，并未在互联网公开部署，也不代表应用已上架商用。
 - **自建账户服务（可选）**：如果需要可选的邮箱登录，可部署 `server/accounts` 并显式配置环境变量启用，详见 [账户服务指南](docs/operations/accounts.md)。登录服务与学习数据完全解耦，不同步学习记录。
 
