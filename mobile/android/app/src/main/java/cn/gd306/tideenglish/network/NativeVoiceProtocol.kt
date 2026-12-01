@@ -9,7 +9,7 @@ import kotlinx.serialization.json.*
 
 /** Bounded native voice framing. Payloads and authentication are never part of diagnostics. */
 class NativeVoiceProtocol(private val provider:ModelProvider) {
- data class Update(val events:List<JsonObject> = emptyList(),val audio:List<ByteArray> = emptyList(),val clearPlayback:Boolean=false,val complete:Boolean=false,val configured:Boolean=false)
+ data class Update(val events:List<JsonObject> = emptyList(),val audio:List<ByteArray> = emptyList(),val clearPlayback:Boolean=false,val complete:Boolean=false,val configured:Boolean=false,val completedTranscriptIDs:List<String> = emptyList())
  private val transcripts=linkedMapOf<String,String>()
  private val finals=linkedSetOf<String>()
  private val cancelled=linkedSetOf<String>()
@@ -44,7 +44,7 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
   require(text.toByteArray().size<=262144 && elapsed>=0)
   val event=Json.parseToJsonElement(text).jsonObject
   if(event["error"]!=null) throw NativeVoiceException("Native voice is unavailable for this account.",capability=capability(event["error"] as? JsonObject))
-  val events=mutableListOf<JsonObject>(); val audio=mutableListOf<ByteArray>(); var clear=false; var complete=false
+  val events=mutableListOf<JsonObject>(); val completed=mutableListOf<String>(); val audio=mutableListOf<ByteArray>(); var clear=false; var complete=false
   if(provider==ModelProvider.GLM) {
    val type=event.str("type") ?: throw IllegalArgumentException("Invalid voice response.")
    val id=event.str("response_id") ?: "input"
@@ -53,9 +53,9 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
      if(session?.str("input_audio_format")=="wav" && session.str("output_audio_format")=="pcm" && (session["turn_detection"] as? JsonObject)?.str("type")=="server_vad" && (session["beta_fields"] as? JsonObject)?.str("chat_mode")=="audio" && (session["beta_fields"] as? JsonObject)?.get("auto_search")==JsonPrimitive(false)) { configured=true; events+=started() }
     }
     "input_audio_buffer.speech_started" -> { clear=true; inputStart=elapsed; outputTurn++;pendingOutput=true; cancelled.addAll(activeResponses);activeResponses.clear();require(cancelled.size<=2048) }
-    "conversation.item.input_audio_transcription.completed" -> if(!muted) { pendingOutput=true;append(events,"input:"+(event.str("item_id") ?: inputTurn++),event.str("transcript") ?: "",true,false,inputStart,elapsed) }
+    "conversation.item.input_audio_transcription.completed" -> if(!muted) { pendingOutput=true;append(events,completed,"input:"+(event.str("item_id") ?: inputTurn++),event.str("transcript") ?: "",true,false,inputStart,elapsed) }
     "response.audio.delta" -> if(muted || discardPendingGlm) { cancelled+="output:$id" } else if("output:$id" !in cancelled && id !in finishedResponses) { activeResponses+="output:$id";require(activeResponses.size<=128);audio+=decodeAudio(event.str("delta")) }
-    "response.audio_transcript.delta", "response.audio_transcript.done" -> if(muted || discardPendingGlm) { cancelled+="output:$id" } else if("output:$id" !in cancelled) append(events,"output:$id",event.str(if(type.endsWith("done")) "transcript" else "delta") ?: "",type.endsWith("done"),true,outputStart,elapsed)
+    "response.audio_transcript.delta", "response.audio_transcript.done" -> if(muted || discardPendingGlm) { cancelled+="output:$id" } else if("output:$id" !in cancelled) append(events,completed,"output:$id",event.str(if(type.endsWith("done")) "transcript" else "delta") ?: "",type.endsWith("done"),true,outputStart,elapsed)
     "response.created" -> {
      (event["response"] as? JsonObject)?.str("id")?.let { if(muted || discardPendingGlm) cancelled+="output:$it" else activeResponses+="output:$it";require(activeResponses.size<=128 && cancelled.size<=2048) }
      outputStart=elapsed;pendingOutput=true
@@ -77,14 +77,14 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
      if(text.isNotEmpty()) pendingOutput=true
      if(!final || text.isNotEmpty() && text!=lastInputFinal) {
       val offset=value.str("startOffset")?.let { offsetMS(it) }
-      append(events,if(offset!=null) "input:offset:$offset" else "input:$inputTurn",text,final,false,offset ?: inputStart,elapsed,cumulative=offset!=null)
+      append(events,completed,if(offset!=null) "input:offset:$offset" else "input:$inputTurn",text,final,false,offset ?: inputStart,elapsed,cumulative=offset!=null)
       if(final) { lastInputFinal=text;inputTurn++;inputStart=elapsed }
      }
     }
     if(muted && (content["modelTurn"]!=null || content["outputTranscription"]!=null)) interrupted=true
     if(!interrupted) {
      if(!replyActive && (content["modelTurn"]!=null || content["outputTranscription"]!=null)) { replyActive=true;events+=json("response.created") }
-     (content["outputTranscription"] as? JsonObject)?.let { value -> val offset=value.str("startOffset")?.let { offsetMS(it) };append(events,if(offset!=null) "output:$outputTurn:offset:$offset" else "output:$outputTurn",value.str("text") ?: "",value["finished"]?.jsonPrimitive?.booleanOrNull==true,true,outputStart+(offset ?: 0),elapsed,cumulative=offset!=null) }
+     (content["outputTranscription"] as? JsonObject)?.let { value -> val offset=value.str("startOffset")?.let { offsetMS(it) };append(events,completed,if(offset!=null) "output:$outputTurn:offset:$offset" else "output:$outputTurn",value.str("text") ?: "",value["finished"]?.jsonPrimitive?.booleanOrNull==true,true,outputStart+(offset ?: 0),elapsed,cumulative=offset!=null) }
      val parts=(content["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray
      require(parts==null || parts.size<=64)
      parts?.forEach { part -> (part.jsonObject["inlineData"] as? JsonObject)?.let { blob -> require(blob.str("mimeType")=="audio/pcm;rate=24000"); audio+=decodeAudio(blob.str("data")) } }
@@ -94,7 +94,7 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
    }
   }
   require(cancelled.size<=2048)
-  return Update(events,audio,clear,complete,configured)
+  return Update(events,audio,clear,complete,configured,completed)
  }
  fun cancelOutput(): Boolean {
   val active = pendingOutput || hasActiveOutput
@@ -102,14 +102,15 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
   else if(active) interrupted=true
   return active
  }
- private fun append(events:MutableList<JsonObject>,key:String,value:String,final:Boolean,output:Boolean,start:Long,end:Long,cumulative:Boolean=false) {
+ private fun append(events:MutableList<JsonObject>,completed:MutableList<String>,key:String,value:String,final:Boolean,output:Boolean,start:Long,end:Long,cumulative:Boolean=false) {
   require(value.toByteArray().size<=32768 && (transcripts.size<2048 || transcripts.containsKey(key)))
   if(key in finals) return
   val previous=transcripts[key].orEmpty()
   val delta=if((final || cumulative) && value.startsWith(previous)) value.drop(previous.length) else if((final || cumulative) && previous.isNotEmpty()) "" else value
   val text=previous+delta; require(text.toByteArray().size<=32768); transcripts[key]=text
-  if(final) finals+=key
-  if(delta.isNotEmpty()) events+=buildJsonObject { put("type","session.${if(output) "output" else "input"}_transcript.delta");put("delta",delta);put("start_ms",start);put("end_ms",maxOf(start+1,end));put("event_id","native:$key:${sequence++}") }
+  val turnID="native:" + if(output) key.substringBefore(":offset:") else key
+  if(final) { finals+=key;completed+=turnID }
+  if(delta.isNotEmpty()) events+=buildJsonObject { put("type","session.${if(output) "output" else "input"}_transcript.delta");put("delta",delta);put("start_ms",start);put("end_ms",maxOf(start+1,end));put("event_id","native:$key:${sequence++}");put("turn_id",turnID) }
  }
  private fun offsetMS(value:String):Long { require(value.endsWith("s") && value.length<32);val seconds=value.dropLast(1).toDouble();require(seconds.isFinite() && seconds>=0 && seconds<=2147483.647);return (seconds*1000).toLong() }
  private fun decodeAudio(value:String?):ByteArray { require(value!=null && value.length<=128000); val pcm=Base64.getDecoder().decode(value); require(pcm.isNotEmpty() && pcm.size%2==0 && pcm.size<=96000); return pcm }

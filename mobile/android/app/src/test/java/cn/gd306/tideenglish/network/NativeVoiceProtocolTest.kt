@@ -4,6 +4,19 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 class NativeVoiceProtocolTest {
+ @Test fun nativeTranscriptIDsKeepChunksTogetherAndReportEmptyFinals() {
+  val protocol=NativeVoiceProtocol(ModelProvider.GLM)
+  val first=protocol.consume("""{"type":"response.audio_transcript.delta","response_id":"r","delta":"Use went"}""",10)
+  val second=protocol.consume("""{"type":"response.audio_transcript.delta","response_id":"r","delta":". Try again."}""",20)
+  assertEquals("native:output:r",first.events.single()["turn_id"]!!.jsonPrimitive.content)
+  assertEquals(first.events.single()["turn_id"],second.events.single()["turn_id"])
+  val final=protocol.consume("""{"type":"response.audio_transcript.done","response_id":"r","transcript":"Use went. Try again."}""",30)
+  assertTrue(final.events.isEmpty())
+  assertEquals(listOf("native:output:r"),final.completedTranscriptIDs)
+  val duplicate=protocol.consume("""{"type":"response.audio_transcript.done","response_id":"r","transcript":"Use went. Try again."}""",31)
+  assertTrue(duplicate.completedTranscriptIDs.isEmpty())
+ }
+
  @Test fun glmSignsJWTAndFramesIndependentWavChunks() {
   val token=NativeVoiceProtocol.glmToken("identifier.secret",1000)
   val payload=String(java.util.Base64.getUrlDecoder().decode(token.split('.')[1]))
