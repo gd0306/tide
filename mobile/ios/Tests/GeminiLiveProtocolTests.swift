@@ -2,6 +2,20 @@ import XCTest
 @testable import TideEnglishCore
 
 final class GeminiLiveProtocolTests: XCTestCase {
+    func testTranscriptTurnIdentitySeparatesFastRepliesAndReportsEmptyFinal() throws {
+        var state = try ready()
+        let first = try consume(["serverContent": ["outputTranscription": ["text": "Use went"]]], &state, at: 10)
+        let turn = try XCTUnwrap(first.events.first?["turn_id"] as? String)
+        let second = try consume(["serverContent": ["outputTranscription": ["text": ". Try again."]]], &state, at: 20)
+        XCTAssertEqual(second.events.first?["turn_id"] as? String, turn)
+        let final = try consume(["serverContent": ["outputTranscription": ["finished": true]]], &state, at: 25)
+        XCTAssertTrue(final.events.isEmpty)
+        XCTAssertEqual(final.completedTranscriptIDs, [turn])
+        _ = try consume(["serverContent": ["turnComplete": true]], &state, at: 30)
+        let next = try consume(["serverContent": ["outputTranscription": ["text": "Well done"]]], &state, at: 40)
+        XCTAssertNotEqual(next.events.first?["turn_id"] as? String, turn)
+    }
+
     private func consume(_ event: [String: Any], _ state: inout GeminiLiveProtocol, at: Int = 100) throws -> GeminiLiveProtocol.Update {
         try state.consume(JSONSerialization.data(withJSONObject: event), elapsedMS: at)
     }

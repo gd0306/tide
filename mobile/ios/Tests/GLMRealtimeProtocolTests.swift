@@ -2,6 +2,22 @@ import XCTest
 @testable import TideEnglishCore
 
 final class GLMRealtimeProtocolTests: XCTestCase {
+    func testTranscriptTurnIdentitySurvivesChunksAndFinalWithoutAdditionalText() throws {
+        var state = GLMRealtimeProtocol()
+        let first = try consume(["type": "response.audio_transcript.delta", "response_id": "r1", "delta": "Use went"], into: &state, elapsed: 10)
+        let second = try consume(["type": "response.audio_transcript.delta", "response_id": "r1", "delta": ". Try again."], into: &state, elapsed: 20)
+        XCTAssertEqual(first.events.first?["turn_id"] as? String, "glm:output:r1")
+        XCTAssertEqual(second.events.first?["turn_id"] as? String, "glm:output:r1")
+        let final = try consume(["type": "response.audio_transcript.done", "response_id": "r1", "transcript": "Use went. Try again."], into: &state, elapsed: 30)
+        XCTAssertTrue(final.events.isEmpty)
+        XCTAssertEqual(final.completedTranscriptIDs, ["glm:output:r1"])
+        let duplicate = try consume(["type": "response.audio_transcript.done", "response_id": "r1", "transcript": "Use went. Try again."], into: &state, elapsed: 31)
+        XCTAssertTrue(duplicate.completedTranscriptIDs.isEmpty)
+        let input = try consume(["type": "conversation.item.input_audio_transcription.completed", "item_id": "u2", "transcript": "I went"], into: &state, elapsed: 35)
+        XCTAssertEqual(input.events.first?["turn_id"] as? String, "glm:input:u2")
+        XCTAssertEqual(input.completedTranscriptIDs, ["glm:input:u2"])
+    }
+
     func testOwnerJWTUsesHS256AndSafeInputs() throws {
         // Independent Python hashlib/hmac fixture, containing no real key.
         XCTAssertEqual(try GLMRealtimeProtocol.token(key: "fixture-id.fixture-secret", now: 1_700_000_000, lifetime: 600),

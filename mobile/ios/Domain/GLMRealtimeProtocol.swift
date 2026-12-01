@@ -10,6 +10,7 @@ public struct GLMRealtimeProtocol {
     }
     public struct Update {
         public var events: [[String: Any]] = []
+        public var completedTranscriptIDs: [String] = []
         public var audio: Data?
         public var clearPlayback = false
         public var responseCompleted = false
@@ -178,7 +179,7 @@ public struct GLMRealtimeProtocol {
                 let time = pendingInputTimes.removeFirst(); try recordInputTime(id, start: time.0, end: time.1)
             }
             let time = inputTimes[id] ?? (elapsedMS, elapsedMS)
-            result.events = try transcript(event, key: "input:" + id, output: false, final: true, start: time.0, end: time.1)
+            result.events = try transcript(event, key: "input:" + id, output: false, final: true, start: time.0, end: time.1, completed: &result.completedTranscriptIDs)
         case "response.created":
             guard let response = event["response"] as? [String: Any] else { throw Failure.malformed }
             let id = try Self.identity(response["id"])
@@ -202,7 +203,7 @@ public struct GLMRealtimeProtocol {
             } else {
                 let output = try Self.index(event["output_index"]), content = try Self.index(event["content_index"])
                 let key = "output:\(id):\(output):\(content)"
-                result.events = try transcript(event, key: key, output: true, final: type.hasSuffix(".done"), start: responseStarts[id] ?? elapsedMS, end: elapsedMS)
+                result.events = try transcript(event, key: key, output: true, final: type.hasSuffix(".done"), start: responseStarts[id] ?? elapsedMS, end: elapsedMS, completed: &result.completedTranscriptIDs)
             }
         case "response.done":
             guard let response = event["response"] as? [String: Any], let status = response["status"] as? String else { throw Failure.malformed }
@@ -233,7 +234,7 @@ public struct GLMRealtimeProtocol {
         guard inputTimes.count < 1_024 || inputTimes[id] != nil else { throw Failure.tooLarge }
         inputTimes[id] = (start, end)
     }
-    private mutating func transcript(_ event: [String: Any], key: String, output: Bool, final: Bool, start: Int, end: Int) throws -> [[String: Any]] {
+    private mutating func transcript(_ event: [String: Any], key: String, output: Bool, final: Bool, start: Int, end: Int, completed: inout [String]) throws -> [[String: Any]] {
         guard let value = event[final ? "transcript" : "delta"] as? String, value.utf8.count <= 32_768 else { throw Failure.malformed }
         if let id = event["event_id"] as? String {
             let identity = key + ":" + (try Self.identity(id))
@@ -244,6 +245,7 @@ public struct GLMRealtimeProtocol {
         guard transcripts.count < 2_048 || transcripts[key] != nil else { throw Failure.tooLarge }
         var stream = transcripts[key] ?? Transcript(start: start, end: max(start, end))
         guard !stream.final else { return [] }
+        let turnID = "glm:" + (output ? key.split(separator: ":").prefix(2).joined(separator: ":") : key)
         var text = value
         if final {
             stream.final = true
@@ -253,9 +255,10 @@ public struct GLMRealtimeProtocol {
         guard stream.text.utf8.count + text.utf8.count <= 32_768 else { throw Failure.tooLarge }
         stream.text += text; stream.end = max(stream.end, end); stream.sequence += 1
         transcripts[key] = stream
+        if final { completed.append(turnID) }
         guard !text.isEmpty else { return [] }
         return [["type": output ? "session.output_transcript.delta" : "session.input_transcript.delta",
-                 "event_id": "glm:\(key):\(stream.sequence)", "delta": text, "start_ms": stream.start, "end_ms": stream.end]]
+                 "event_id": "glm:\(key):\(stream.sequence)", "turn_id": turnID, "delta": text, "start_ms": stream.start, "end_ms": stream.end]]
     }
     private static func identity(_ value: Any?) throws -> String {
         guard let id = value as? String, !id.isEmpty, id.utf8.count <= 256,

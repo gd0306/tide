@@ -12,6 +12,7 @@ public struct GeminiLiveProtocol {
     public enum Failure: Error, Equatable { case malformed, tooLarge, invalidAudio, credential, capability, authentication, billing, rateLimit, unavailable, unsafeResume }
     public struct Update {
         public var events: [[String: Any]] = []
+        public var completedTranscriptIDs: [String] = []
         public var audio: [Data] = []
         public var clearPlayback = false
         public var resumeHandle: String?
@@ -230,7 +231,7 @@ public struct GeminiLiveProtocol {
             if interrupted { outputCancelled = true; update.clearPlayback = true; handle = nil }
             if let input = content["inputTranscription"] as? [String: Any] {
                 inputPending = true
-                update.events += try transcript(input, output: false, elapsed: elapsedMS)
+                update.events += try transcript(input, output: false, elapsed: elapsedMS, completed: &update.completedTranscriptIDs)
             }
             if !outputCancelled {
                 if commandSendPending, outputTurn >= (pendingReplyTurn ?? outputTurn),
@@ -238,7 +239,7 @@ public struct GeminiLiveProtocol {
                     replyObservedSinceOutbound = true
                 }
                 if let output = content["outputTranscription"] as? [String: Any] {
-                    let events = try transcript(output, output: true, elapsed: elapsedMS)
+                    let events = try transcript(output, output: true, elapsed: elapsedMS, completed: &update.completedTranscriptIDs)
                     if !events.isEmpty { replyInputTurn = replyInputTurn ?? inputTurn; replyActive = true; handle = nil }
                     update.events += events
                 }
@@ -287,7 +288,7 @@ public struct GeminiLiveProtocol {
         }
         return update
     }
-    private mutating func transcript(_ value: [String: Any], output: Bool, elapsed sessionElapsed: Int) throws -> [[String: Any]] {
+    private mutating func transcript(_ value: [String: Any], output: Bool, elapsed sessionElapsed: Int, completed: inout [String]) throws -> [[String: Any]] {
         // Output offsets address audio within one generation, not the session.
         // Keep transcript identity/finalization in that relative clock and translate
         // only emitted timestamps. Optional-offset fallbacks use the same clock.
@@ -334,7 +335,10 @@ public struct GeminiLiveProtocol {
             key = "input:\(inputTurn)"
             stream = Transcript(text: inputText, finished: inputFinished, start: inputStart ?? elapsed, end: max(inputStart ?? elapsed, elapsed))
         }
+        let previouslyFinished = stream.finished
         let delta = try Self.appendTranscript(rawText, finished: finished, cumulative: hasOffsets || finalizesOffset, to: &stream)
+        let turnID = "gemini:\(identity):" + (output ? key.split(separator: ":").prefix(2).joined(separator: ":") : key)
+        if finished && !previouslyFinished { completed.append(turnID) }
         if hasOffsets || finalizesOffset {
             if output { latestOutputOffsetKey = key }
             else if stream.start >= (inputStart ?? 0) { latestInputOffsetKey = key }
@@ -359,7 +363,7 @@ public struct GeminiLiveProtocol {
         guard stream.end <= Int.max - sessionStart else { throw Failure.malformed }
         if output { outputSessionStart = sessionStart }
         sequence += 1
-        return [["type": "session.\(prefix)_transcript.delta", "event_id": "gemini:\(identity):\(key):\(sequence)", "delta": delta, "start_ms": sessionStart + stream.start, "end_ms": sessionStart + stream.end]]
+        return [["type": "session.\(prefix)_transcript.delta", "event_id": "gemini:\(identity):\(key):\(sequence)", "turn_id": turnID, "delta": delta, "start_ms": sessionStart + stream.start, "end_ms": sessionStart + stream.end]]
     }
     private static func appendTranscript(_ raw: String, finished: Bool, cumulative: Bool, to stream: inout Transcript) throws -> String {
         guard !stream.finished else { return "" }
