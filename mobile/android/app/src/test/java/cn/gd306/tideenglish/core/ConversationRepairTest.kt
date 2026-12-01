@@ -5,6 +5,61 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationRepairTest {
+    @Test fun oversizedFirstRepairFinishesInsteadOfBlockingLaterConversation() {
+        val session = conversation()
+        val repair = ConversationRepairSession()
+        ready(repair, session)
+        session.append(turn("long-reply", Speaker.user, "a".repeat(2_001), 20_000))
+        assertNull(repair.beginAttempt(session, "long-reply", model))
+        assertEquals(ConversationRepairPhase.finished, repair.phase)
+        assertNull(repair.replyGuidance)
+        assertEquals(CorrectionRepairStatus.uncertain, repair.completedCorrection?.status)
+        assertNull(repair.completedCorrection?.attempts)
+        repair.reset()
+        assertNull(repair.completedCorrection)
+    }
+
+    @Test fun importedAttemptBeforeDemonstrationCannotMarkIndependentSpeechAssisted() {
+        val session = conversation()
+        val repair = ConversationRepairSession()
+        val saved = ready(repair, session)
+        val earlier = session.passages.first { it.id == "context-user" }
+        val invalid = saved.copy(status = CorrectionRepairStatus.practiced, attempts = listOf(
+            RepairAttempt(earlier.text, "Bien.", RepairAttemptResult.accepted, nowSeconds(), earlier.id, earlier.revisionKey)))
+        assertFalse(PracticeLibrary().saveCorrection(invalid, listOf(session)))
+        invalid.markAssistedAttempts(session)
+        assertNull(session.fragments.first { it.id == "context-user" }.repairAssisted)
+        val library = PracticeLibrary(corrections = mutableListOf(invalid))
+        library.invalidateCorrections(listOf(session))
+        assertTrue(library.corrections.single().attempts!!.isEmpty())
+        assertEquals(CorrectionRepairStatus.uncertain, library.corrections.single().status)
+    }
+
+    @Test fun whitespaceOnlyRewritingIsNotAnActualCorrection() {
+        val result = RepairCorrectionResult(RepairCorrectionKind.correction, "Me  gusta el café.",
+            "Me gusta el café.", "Me gusta el café.", "Spacing.")
+        assertFalse(result.isGrounded("Me  gusta el café.", "Me gusta el café."))
+    }
+
+    @Test fun assistedRepairDoesNotPromoteChallengeOrIndependentCapabilities() {
+        val sessions = (0..2).map { day ->
+            val session = SessionRecord(languageID = "es", title = "Practice", startedAt = 800_000_000.0 + day * 86_400)
+            session.append(turn("reply", Speaker.user, "Me gusta el café.", 0).copy(repairAssisted = true))
+            session.assessments.add(Assessment("reply", "reply:0", Outcome.success, 3, "Keep practicing.",
+                "Order coffee independently", emptyList(), session.startedAt, "scene-$day"))
+            session
+        }
+        val learner = LearningEngine.project(sessions, "es")
+        assertEquals(3, learner.observationCount)
+        assertEquals(0, learner.challenge)
+        assertTrue(learner.capabilities.isEmpty())
+    }
+
+    @Test fun practicedStatusRequiresAnActualRepairAttempt() {
+        val saved = ready(ConversationRepairSession(), conversation()).copy(status = CorrectionRepairStatus.practiced)
+        assertThrows(ArchiveError::class.java) { PracticeLibrary(corrections = mutableListOf(saved)).validate() }
+    }
+
     private val model = "voice-recipient-revision"
     private val correction = RepairCorrectionResult(RepairCorrectionKind.correction, "gusto café", "Me gusta el café",
         "Me gusta el café.", "Use indirect-object agreement.")

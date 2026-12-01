@@ -26,7 +26,7 @@ data class RepairCorrectionResult(
         val after = correctedQuote.canonical()
         val start = source.indexOf(before)
         if (start < 0 || !assistant.canonical().contains(after)) return false
-        fun normalized(text: String) = text.trim { isPracticeWhitespace(it) || it in ".!?…。！？" }.canonical().lowercase(Locale.ROOT)
+        fun normalized(text: String) = text.trim { isPracticeWhitespace(it) || it in ".!?…。！？" }.canonical().map { if (isPracticeWhitespace(it)) ' ' else it }.joinToString("").splitToSequence(' ').filter { it.isNotEmpty() }.joinToString(" ").lowercase(Locale.ROOT)
         val result = normalized(corrected)
         return normalized(before) != normalized(after) && normalized(source) != result &&
             (result == normalized(after) || result == normalized(source.replaceRange(start, start + before.length, after)))
@@ -113,6 +113,9 @@ class ConversationRepairSession {
         data object Finished : State
     }
 
+    var completedCorrection: SavedCorrection? = null
+        private set
+
     private var state: State = State.Normal
     private var seenSession: String? = null
     private val seenSources = mutableSetOf<Source>()
@@ -140,7 +143,7 @@ class ConversationRepairSession {
         return "This is the last invited rephrasing. Accept equivalent wording with the same intent. Give one brief, friendly reaction and resume the conversation. Honor a skip or a topic change. Do not invite another try, add a new correction, or score pronunciation."
     }
 
-    fun reset() { state = State.Normal }
+    fun reset() { state = State.Normal; completedCorrection = null }
 
     fun reconcile(session: SessionRecord?, modelIdentity: String?) {
         if (session == null || modelIdentity == null) { reset(); return }
@@ -181,6 +184,7 @@ class ConversationRepairSession {
         val snapshot = CorrectionContext.capture(session, passages.subList(0, index), topic)
         val binding = RepairBinding(session.id, session.languageID, user.id, user.revisionKey, modelIdentity, UUID.randomUUID().toString())
         val request = RepairExtractionRequest(binding, assistant.id, assistant.revisionKey, user.text, assistant.text, snapshot.context, snapshot.topic)
+        completedCorrection = null
         state = State.Preparing(request)
         return request
     }
@@ -209,7 +213,8 @@ class ConversationRepairSession {
         val correction = active.correction
         val attempts = correction.attempts.orEmpty()
         val reply = nextReply(active, session.passages) ?: return null
-        if (attempts.size >= 2 || reply.id != passageID || !canCheck(reply)) return null
+        if (attempts.size >= 2 || reply.id != passageID) return null
+        if (!canCheck(reply)) { finish(correction, CorrectionRepairStatus.uncertain); return null }
         val request = RepairJudgmentRequest(active.extraction.binding, UUID.randomUUID().toString(), reply.id, reply.revisionKey,
             reply.text, attempts.size + 1, correction.original, correction.corrected, correction.explanation)
         state = State.Judging(active, request)
@@ -246,8 +251,10 @@ class ConversationRepairSession {
     }
 
     private fun finish(correction: SavedCorrection, status: CorrectionRepairStatus): SavedCorrection {
+        val saved = correction.copy(status = status)
+        completedCorrection = saved
         state = State.Finished
-        return correction.copy(status = status)
+        return saved
     }
 
     private fun canCheck(passage: Passage) =

@@ -50,9 +50,21 @@ data class SavedCorrection(
     }
 
     /** Persist assistance only for verified attempts from this conversation. */
+    internal fun orderedAttempts(session: SessionRecord): List<RepairAttempt> {
+        val passages = session.passages
+        val source = passages.indexOfFirst { it.id == sourcePassageID }
+        if (!matches(listOf(session)) || source < 0 || passages.getOrNull(source + 1)?.speaker != Speaker.assistant) return emptyList()
+        var previous = source + 1
+        return attempts.orEmpty().filter { attempt ->
+            val index = passages.indexOfFirst { it.id == attempt.passageID }
+            if (index <= previous || !attempt.matches(listOf(passages[index]))) false
+            else { previous = index; true }
+        }
+    }
+
     fun markAssistedAttempts(session: SessionRecord) {
         if (origin != CorrectionOrigin.conversation || attempts.isNullOrEmpty() || !matches(listOf(session))) return
-        val confirmed = attempts.orEmpty().filter { it.result != RepairAttemptResult.uncertain && it.passageID != sourcePassageID }
+        val confirmed = orderedAttempts(session).filter { it.result != RepairAttemptResult.uncertain }
             .distinctBy { it.passageID }.associateBy { it.passageID }
         val fragmentIDs = session.passages.filter { confirmed[it.id]?.matches(listOf(it)) == true }
             .flatMap { passage -> passage.fragments.map { it.id } }.toSet()
@@ -102,7 +114,7 @@ data class PracticeLibrary(
     }
     fun saveCorrection(value: SavedCorrection, sessions: List<SessionRecord>): Boolean {
         val session = sessions.firstOrNull { it.id.equals(value.sourceSessionID, true) } ?: return false
-        if (!value.matches(listOf(session)) || !value.attempts.orEmpty().all { it.matches(session.passages) }) return false
+        if (!value.matches(listOf(session)) || value.orderedAttempts(session).size != value.attempts.orEmpty().size) return false
         PracticeLibrary(corrections = mutableListOf(value)).validate()
         val candidate = copy(corrections = corrections.toMutableList())
         if (!candidate.upsert(value)) return false
@@ -124,7 +136,7 @@ data class PracticeLibrary(
             val passage = passages[correction.sourcePassageID] ?: return@mapNotNull null
             if (passage.revisionKey != correction.revisionKey || passage.text.canonical() != correction.original.canonical()) return@mapNotNull null
             val attempts = correction.attempts ?: return@mapNotNull correction
-            val remaining = attempts.filter { attempt -> passages[attempt.passageID]?.let { attempt.matches(listOf(it)) } == true }
+            val remaining = correction.orderedAttempts(session)
             if (remaining.size == attempts.size) return@mapNotNull correction
             val status = if (correction.status == CorrectionRepairStatus.practiced &&
                 remaining.none { it.result == RepairAttemptResult.accepted } && remaining.size < 2) CorrectionRepairStatus.uncertain else correction.status
@@ -181,6 +193,8 @@ data class PracticeLibrary(
                 c.rehearsedAt?.let { !validDate(it) } == true || c.topic?.let { !validText(it, 4_000) } == true ||
                 c.context?.let { !validText(it, 4_000 - topicSize) } == true || attempts.size > 2 ||
                 attempts.map { it.passageID }.toSet().size != attempts.size ||
+                (c.status == CorrectionRepairStatus.practiced && attempts.none { it.result == RepairAttemptResult.accepted } &&
+                    !(attempts.size == 2 && attempts.all { it.result == RepairAttemptResult.needsRetry })) ||
                 attempts.any { it.passageID == c.sourcePassageID || !it.isValid() }) throw ArchiveError.INVALID
         }
     }
