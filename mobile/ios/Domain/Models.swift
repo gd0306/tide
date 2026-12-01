@@ -18,9 +18,11 @@ public struct Fragment: Codable, Identifiable, Equatable, Sendable {
     public var receivedAt: Date
     public var meaningVisible: Bool
     public var typed: Bool
-    public init(id: String = UUID().uuidString, speaker: Speaker, text: String, startMS: Int, endMS: Int, receivedAt: Date = .now, meaningVisible: Bool = false, typed: Bool = false) {
+    public var conversationTurnID: String?
+    public var repairAssisted: Bool?
+    public init(id: String = UUID().uuidString, speaker: Speaker, text: String, startMS: Int, endMS: Int, receivedAt: Date = .now, meaningVisible: Bool = false, typed: Bool = false, conversationTurnID: String? = nil) {
         self.id = id; self.speaker = speaker; self.text = text; self.startMS = startMS
-        self.endMS = endMS; self.receivedAt = receivedAt; self.meaningVisible = meaningVisible; self.typed = typed
+        self.endMS = endMS; self.receivedAt = receivedAt; self.meaningVisible = meaningVisible; self.typed = typed; self.conversationTurnID = conversationTurnID
     }
 }
 
@@ -79,8 +81,9 @@ public enum Transcript {
         }
         for (_, fragment) in indexed {
             if let i = result.lastIndex(where: { $0.speaker == fragment.speaker }),
-               fragment.startMS - result[i].endMS <= 2200,
-               !fragment.typed, !(result[i].fragments.last?.typed ?? false) {
+               let previous = result[i].fragments.last, previous.conversationTurnID == fragment.conversationTurnID,
+               fragment.conversationTurnID != nil || fragment.startMS - result[i].endMS <= 2200,
+               !fragment.typed, !previous.typed {
                 result[i].fragments.append(fragment)
             } else {
                 result.append(Passage(id: fragment.id, speaker: fragment.speaker, fragments: [fragment]))
@@ -241,6 +244,7 @@ public struct Archive: Codable, Sendable {
         var archive = try JSONDecoder().decode(Archive.self, from: migrated)
         try archive.validate()
         archive.practice?.invalidateCorrections(sessions: archive.sessions)
+        archive.practice?.markAssistedAttempts(in: &archive.sessions)
         return archive
     }
     /// Bound the selected file before loading it. The read limit also covers growth after the size check.
@@ -275,6 +279,7 @@ public struct Archive: Codable, Sendable {
             incomingPractice.invalidateCorrections(sessions: candidate.sessions)
             candidate.practice = try (candidate.practice ?? PracticeLibrary()).merging(incomingPractice)
         }
+        candidate.practice?.markAssistedAttempts(in: &candidate.sessions)
         try candidate.validate()
         guard try candidate.encoded().count <= Self.maximumEncodedBytes else { throw ArchiveError.tooLarge }
         return candidate
@@ -297,7 +302,8 @@ public struct Archive: Codable, Sendable {
                   s.assessments.allSatisfy({ validDate($0.createdAt) }) else { throw ArchiveError.invalid }
             guard Set(s.fragments.map(\.id)).count == s.fragments.count,
                   s.fragments.allSatisfy({ $0.startMS >= 0 && $0.endMS >= $0.startMS && $0.text.count <= 50_000 &&
-                      (0...Fragment.maximumRevision).contains($0.revision) && validDate($0.receivedAt) }),
+                      (0...Fragment.maximumRevision).contains($0.revision) && validDate($0.receivedAt) &&
+                      ($0.conversationTurnID.map { PracticeLibrary.validText($0, limit: 4_000) } ?? true) }),
                   s.topics.allSatisfy({ $0.languageID == s.languageID && validDate($0.retrievedAt) }) else { throw ArchiveError.invalid }
         }
     }

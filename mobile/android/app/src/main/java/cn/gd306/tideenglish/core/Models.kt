@@ -17,7 +17,8 @@ data class Fragment(
     val id: String = UUID.randomUUID().toString(), var revision: Int = 0,
     var previousTexts: List<String> = emptyList(), val speaker: Speaker, var text: String,
     val startMS: Int, val endMS: Int, val receivedAt: Double = nowSeconds(),
-    val meaningVisible: Boolean = false, val typed: Boolean = false
+    val meaningVisible: Boolean = false, val typed: Boolean = false,
+    val conversationTurnID: String? = null, val repairAssisted: Boolean? = null
 ) {
     internal val canRevise get() = revision < MAXIMUM_REVISION
 
@@ -79,7 +80,9 @@ object Transcript {
             val i = result.indexOfLast { it.speaker == f.speaker }
             if (i >= 0) {
                 val p = result[i]
-                if (f.startMS - p.endMS <= 2200 && !f.typed && !p.fragments.last().typed) {
+                val last = p.fragments.last()
+                if (f.conversationTurnID == last.conversationTurnID &&
+                    (f.conversationTurnID != null || f.startMS - p.endMS <= 2200) && !f.typed && !last.typed) {
                     result[i] = p.copy(fragments = p.fragments + f); continue
                 }
             }
@@ -183,7 +186,10 @@ object ArchiveCodec {
             requireFields(migrated)
             json.decodeFromJsonElement<Archive>(migrated)
         } catch (e: ArchiveError) { throw e } catch (_: Exception) { throw ArchiveError.INVALID }
-        validate(a); a.practice?.invalidateCorrections(a.sessions); return a
+        validate(a)
+        a.practice?.invalidateCorrections(a.sessions)
+        a.practice?.markAssistedAttempts(a.sessions)
+        return a
     }
     fun merge(current: Archive, incoming: Archive): Archive {
         validate(incoming)
@@ -201,6 +207,7 @@ object ArchiveCodec {
             valid.invalidateCorrections(out.sessions)
             out.practice = (out.practice ?: PracticeLibrary()).merging(valid)
         }
+        out.practice?.markAssistedAttempts(out.sessions)
         validate(out); if (encode(out).toByteArray().size > MAXIMUM_ENCODED_BYTES) throw ArchiveError.TOO_LARGE
         return out
     }
@@ -253,6 +260,10 @@ object ArchiveCodec {
             p.getValue("corrections").jsonArray.forEach {
                 fields(it.jsonObject, "id languageID original corrected explanation createdAt sourceSessionID sourcePassageID revisionKey")
                 numericDate(it.jsonObject, "createdAt"); numericDate(it.jsonObject, "rehearsedAt")
+                it.jsonObject["attempts"]?.takeUnless { value -> value == JsonNull }?.jsonArray?.forEach { attempt ->
+                    fields(attempt.jsonObject, "text feedback result createdAt passageID revisionKey")
+                    numericDate(attempt.jsonObject, "createdAt")
+                }
             }
         }
         for (value in root.getValue("sessions").jsonArray) {
@@ -260,6 +271,10 @@ object ArchiveCodec {
             fields(s, "id languageID startedAt title fragments assessments translations topics voiceSeconds usageFinal inputTokens outputTokens searchCalls")
             for (fragment in s.getValue("fragments").jsonArray) {
                 fields(fragment.jsonObject, "id revision previousTexts speaker text startMS endMS receivedAt meaningVisible typed")
+                fragment.jsonObject["repairAssisted"]?.takeUnless { it == JsonNull }?.let {
+                    val primitive = it as? JsonPrimitive ?: throw ArchiveError.INVALID
+                    if (primitive.isString || primitive.booleanOrNull == null) throw ArchiveError.INVALID
+                }
             }
             for (assessment in s.getValue("assessments").jsonArray) {
                 fields(assessment.jsonObject, "passageID revisionKey outcome suggestedLevel nextGoal capability words createdAt context")
@@ -280,7 +295,7 @@ object ArchiveCodec {
             if (s.practiceKind != null && s.practiceKind !in listOf("daily", "correction")) throw ArchiveError.INVALID
             if (LanguageRegistry.get(s.languageID) == null) throw ArchiveError.UNSUPPORTED_LANGUAGE
             if (!validUUID(s.id) || !s.voiceSeconds.isFinite() || s.voiceSeconds !in 0.0..31536000.0 || listOf(s.inputTokens,s.outputTokens,s.searchCalls).any { it !in 0..1_000_000_000 } || !validDate(s.startedAt) || s.endedAt?.let { !validDate(it) } == true) throw ArchiveError.INVALID
-            if (s.fragments.map { it.id }.toSet().size != s.fragments.size || s.fragments.any { it.startMS < 0 || it.endMS < it.startMS || it.text.length > 50000 || it.revision !in 0..Fragment.MAXIMUM_REVISION || !validDate(it.receivedAt) }) throw ArchiveError.INVALID
+            if (s.fragments.map { it.id }.toSet().size != s.fragments.size || s.fragments.any { it.startMS < 0 || it.endMS < it.startMS || it.text.length > 50000 || it.revision !in 0..Fragment.MAXIMUM_REVISION || !validDate(it.receivedAt) || it.conversationTurnID?.let { value -> !validPracticeText(value, 4_000) } == true }) throw ArchiveError.INVALID
             if (s.assessments.any { !validDate(it.createdAt) } || s.topics.any { !validUUID(it.id) || it.languageID != s.languageID || !validDate(it.retrievedAt) }) throw ArchiveError.INVALID
         }
     }

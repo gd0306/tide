@@ -11,6 +11,19 @@ class CrossPlatformFixtureTest {
     private val expected = Json.parseToJsonElement(File(dir, "archive-expected.json").readText()).jsonObject
     private val archive = ArchiveCodec.decode(source)
 
+    @Test fun contextualConversationRepairFixturePreservesEveryFieldAndInvalidatesWithItsSource() {
+        val data = File(dir, "conversation-repair-archive.json").readText()
+        val a = ArchiveCodec.decode(data)
+        assertNull(a.sessions.single().practiceKind)
+        assertEquals(3, a.sessions.single().passages.size)
+        assertEquals(content(Json.parseToJsonElement(data)), content(Json.parseToJsonElement(ArchiveCodec.encode(a))))
+        val roundTrip = ArchiveCodec.decode(ArchiveCodec.encode(a))
+        assertEquals(content(Json.parseToJsonElement(data)), content(Json.parseToJsonElement(ArchiveCodec.encode(roundTrip))))
+        a.sessions.single().correctFragment("p1", "Me gusta el café")
+        a.practice!!.invalidateCorrections(a.sessions)
+        assertTrue(a.practice!!.corrections.isEmpty())
+    }
+
     @Test fun sharedPracticeArchiveRoundTripsAndKeepsOptionalFields() {
         val data = File(dir, "practice-archive.json").readText()
         val a = ArchiveCodec.decode(data)

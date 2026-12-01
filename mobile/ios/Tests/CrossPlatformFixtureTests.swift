@@ -11,6 +11,19 @@ final class CrossPlatformFixtureTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    func testContextualConversationRepairFixturePreservesEveryFieldAndInvalidatesWithItsSource() throws {
+        let data = try Data(contentsOf: directory.appendingPathComponent("conversation-repair-archive.json"))
+        var archive = try Archive.decode(data)
+        XCTAssertNil(archive.sessions.first?.practiceKind, "A repair inside a conversation must not convert the whole session to a correction drill")
+        XCTAssertEqual(archive.sessions.first?.passages.count, 3)
+        XCTAssertEqual(try content(data), try content(archive.encoded()))
+        let roundTrip = try Archive.decode(archive.encoded())
+        XCTAssertEqual(try content(data), try content(roundTrip.encoded()))
+        archive.sessions[0].correctFragment(id: "p1", text: "Me gusta el café")
+        archive.practice?.invalidateCorrections(sessions: archive.sessions)
+        XCTAssertTrue(try XCTUnwrap(archive.practice).corrections.isEmpty)
+    }
+
     func testSharedPracticeArchiveRoundTripsAndKeepsOptionalFields() throws {
         let data = try Data(contentsOf: directory.appendingPathComponent("practice-archive.json"))
         let archive = try Archive.decode(data)
