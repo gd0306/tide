@@ -28,7 +28,7 @@ public struct RepairCorrectionResult: Codable, Sendable {
         guard let range = original.range(of: before, options: .literal),
               assistant.range(of: after, options: .literal) != nil else { return false }
         func normalized(_ text: String) -> String {
-            text.trimmingCharacters(in: PracticeLibrary.whitespace.union(CharacterSet(charactersIn: ".!?…。！？"))).lowercased()
+            text.trimmingCharacters(in: PracticeLibrary.whitespace.union(CharacterSet(charactersIn: ".!?…。！？"))).components(separatedBy: PracticeLibrary.whitespace).filter { !$0.isEmpty }.joined(separator: " ").lowercased()
         }
         let result = normalized(corrected)
         return normalized(before) != normalized(after) && normalized(original) != result &&
@@ -128,6 +128,8 @@ public struct ConversationRepairSession: Sendable {
     private var seenSession: UUID?
     private var seenSources = Set<Source>()
 
+    public private(set) var completedCorrection: SavedCorrection?
+
     public init() {}
 
     public var phase: ConversationRepairPhase {
@@ -156,7 +158,7 @@ public struct ConversationRepairSession: Sendable {
         return "This is the last invited rephrasing. Accept equivalent wording with the same intent. Give one brief, friendly reaction and resume the conversation. Honor a skip or a topic change. Do not invite another try, add a new correction, or score pronunciation."
     }
 
-    public mutating func reset() { state = .normal }
+    public mutating func reset() { state = .normal; completedCorrection = nil }
 
     public mutating func reconcile(session: SessionRecord?, modelIdentity: String?) {
         guard let session, let modelIdentity else { reset(); return }
@@ -196,6 +198,7 @@ public struct ConversationRepairSession: Sendable {
                                     revisionKey: user.revisionKey, modelIdentity: modelIdentity, generation: UUID())
         let request = RepairExtractionRequest(binding: binding, assistantPassageID: assistant.id, assistantRevisionKey: assistant.revisionKey,
             original: user.text, assistant: assistant.text, context: snapshot.context, topic: snapshot.topic)
+        completedCorrection = nil
         state = .preparing(request)
         return request
     }
@@ -222,7 +225,11 @@ public struct ConversationRepairSession: Sendable {
         let correction = active.correction
         let attempts = correction.attempts ?? []
         guard attempts.count < 2, let reply = nextReply(after: active, passages: session.passages),
-              reply.id == passageID, PracticeCorrectionResult.canCheck(reply) else { return nil }
+              reply.id == passageID else { return nil }
+        guard PracticeCorrectionResult.canCheck(reply) else {
+            _ = finish(correction, status: .uncertain)
+            return nil
+        }
         let request = RepairJudgmentRequest(binding: active.extraction.binding, generation: UUID(), passageID: reply.id,
             revisionKey: reply.revisionKey, text: reply.text, attemptNumber: attempts.count + 1, original: correction.original,
             corrected: correction.corrected, explanation: correction.explanation)
@@ -266,6 +273,7 @@ public struct ConversationRepairSession: Sendable {
     private mutating func finish(_ correction: SavedCorrection, status: CorrectionRepairStatus) -> SavedCorrection {
         var saved = correction
         saved.status = status
+        completedCorrection = saved
         state = .finished
         return saved
     }

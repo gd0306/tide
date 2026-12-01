@@ -2,6 +2,70 @@ import XCTest
 @testable import TideEnglishCore
 
 final class ConversationRepairTests: XCTestCase {
+    func testOversizedFirstRepairFinishesInsteadOfBlockingLaterConversation() throws {
+        var session = conversation()
+        var repair = ConversationRepairSession()
+        _ = try ready(&repair, session)
+        session.append(turn("long-reply", .user, String(repeating: "a", count: 2_001), 20_000))
+        XCTAssertNil(repair.beginAttempt(session: session, passageID: "long-reply", modelIdentity: model))
+        XCTAssertEqual(repair.phase, .finished)
+        XCTAssertNil(repair.replyGuidance)
+        XCTAssertEqual(repair.completedCorrection?.status, .uncertain)
+        XCTAssertNil(repair.completedCorrection?.attempts)
+        repair.reset()
+        XCTAssertNil(repair.completedCorrection)
+    }
+
+    func testImportedAttemptBeforeDemonstrationCannotMarkIndependentSpeechAssisted() throws {
+        var session = conversation()
+        var repair = ConversationRepairSession()
+        var saved = try ready(&repair, session)
+        let earlier = try XCTUnwrap(session.passages.first { $0.id == "context-user" })
+        saved.attempts = [RepairAttempt(text: earlier.text, feedback: "Bien.", result: .accepted,
+            createdAt: .now, passageID: earlier.id, revisionKey: earlier.revisionKey)]
+        saved.status = .practiced
+        var library = PracticeLibrary()
+        XCTAssertFalse(try library.saveCorrection(saved, sessions: [session]))
+        saved.markAssistedAttempts(in: &session)
+        XCTAssertNil(session.fragments.first { $0.id == "context-user" }?.repairAssisted)
+        var imported = PracticeLibrary(corrections: [saved])
+        imported.invalidateCorrections(sessions: [session])
+        XCTAssertTrue(try XCTUnwrap(imported.corrections.first?.attempts).isEmpty)
+        XCTAssertEqual(imported.corrections.first?.status, .uncertain)
+    }
+
+    func testWhitespaceOnlyRewritingIsNotAnActualCorrection() {
+        let result = RepairCorrectionResult(kind: .correction, originalQuote: "Me  gusta el café.",
+            correctedQuote: "Me gusta el café.", corrected: "Me gusta el café.", explanation: "Spacing.")
+        XCTAssertFalse(result.isGrounded(original: "Me  gusta el café.", assistant: "Me gusta el café."))
+    }
+
+    func testAssistedRepairDoesNotPromoteChallengeOrIndependentCapabilities() {
+        var sessions: [SessionRecord] = []
+        for day in 0..<3 {
+            var session = SessionRecord(languageID: "es", title: "Practice")
+            session.startedAt = Date(timeIntervalSinceReferenceDate: 800_000_000 + Double(day) * 86_400)
+            var fragment = turn("reply", .user, "Me gusta el café.", 0)
+            fragment.repairAssisted = true
+            session.append(fragment)
+            session.assessments = [Assessment(passageID: "reply", revisionKey: "reply:0", outcome: .success,
+                suggestedLevel: 3, nextGoal: "Keep practicing.", capability: "Order coffee independently", words: [],
+                createdAt: session.startedAt, context: "scene-\(day)")]
+            sessions.append(session)
+        }
+        let learner = LearningEngine.project(sessions, languageID: "es")
+        XCTAssertEqual(learner.observationCount, 3)
+        XCTAssertEqual(learner.challenge, 0)
+        XCTAssertTrue(learner.capabilities.isEmpty)
+    }
+
+    func testPracticedStatusRequiresAnActualRepairAttempt() throws {
+        var repair = ConversationRepairSession()
+        var saved = try ready(&repair, conversation())
+        saved.status = .practiced
+        XCTAssertThrowsError(try PracticeLibrary(corrections: [saved]).validate())
+    }
+
     private let model = "voice-recipient-revision"
     private let correction = RepairCorrectionResult(kind: .correction, originalQuote: "gusto café", correctedQuote: "Me gusta el café",
         corrected: "Me gusta el café.", explanation: "Use indirect-object agreement.")

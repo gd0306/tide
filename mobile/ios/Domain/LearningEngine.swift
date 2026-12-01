@@ -78,13 +78,16 @@ public enum LearningEngine {
                 guard !seen.contains(raw.passageID), let a = validate(raw, session: session) else { continue }
                 seen.insert(raw.passageID)
                 count += 1
-                if a.outcome == .breakdown { level = max(0, level - 1); successes = 0 }
+                let assistedRepair = session.practiceKind == "correction" ||
+                    session.passages.first(where: { $0.id == a.passageID })?.fragments.contains(where: { $0.repairAssisted == true }) == true
+                if assistedRepair { successes = 0 }
+                else if a.outcome == .breakdown { level = max(0, level - 1); successes = 0 }
                 else if a.outcome == .success {
                     successes += 1
                     if successes >= 2 { level = min(5, max(level, min(level + 1, a.suggestedLevel))); successes = 0 }
                 } else { successes = 0 }
                 if !a.nextGoal.isEmpty { nextGoal = a.nextGoal }
-                if a.outcome == .success && !a.capability.isEmpty {
+                if !assistedRepair && a.outcome == .success && !a.capability.isEmpty {
                     capabilityEvidence[a.capability, default: []].insert("\(calendar.startOfDay(for: a.createdAt))|\(a.context)")
                 }
                 var seenWords = Set<String>()

@@ -65,10 +65,26 @@ public struct SavedCorrection: Codable, Equatable, Identifiable, Sendable {
         return p.revisionKey == revisionKey && p.text == original
     }
 
+    /// Imported attempts must follow this source's adjacent demonstration, in transcript order.
+    func orderedAttempts(in session: SessionRecord) -> [RepairAttempt] {
+        let passages = session.passages
+        guard matches(sessions: [session]), let source = passages.firstIndex(where: { $0.id == sourcePassageID }),
+              source + 1 < passages.count, passages[source + 1].speaker == .assistant else { return [] }
+        var previous = source + 1
+        var valid: [RepairAttempt] = []
+        for attempt in attempts ?? [] {
+            guard let index = passages.firstIndex(where: { $0.id == attempt.passageID }), index > previous,
+                  attempt.matches(passages: [passages[index]]) else { continue }
+            valid.append(attempt)
+            previous = index
+        }
+        return valid
+    }
+
     /// Persist assistance only for verified attempts from this conversation.
     public func markAssistedAttempts(in session: inout SessionRecord) {
         guard origin == .conversation, attempts?.isEmpty == false, matches(sessions: [session]) else { return }
-        let byID = Dictionary((attempts ?? []).filter { $0.result != .uncertain && $0.passageID != sourcePassageID }.map { ($0.passageID, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(orderedAttempts(in: session).filter { $0.result != .uncertain }.map { ($0.passageID, $0) }, uniquingKeysWith: { first, _ in first })
         let fragmentIDs = Set(session.passages.flatMap { passage -> [String] in
             guard let attempt = byID[passage.id], attempt.matches(passages: [passage]) else { return [] }
             return passage.fragments.map(\.id)
@@ -111,7 +127,7 @@ public struct PracticeLibrary: Codable, Sendable {
     @discardableResult public mutating func saveCorrection(_ value: SavedCorrection, sessions: [SessionRecord]) throws -> Bool {
         guard let session = sessions.first(where: { $0.id == value.sourceSessionID }),
               value.matches(sessions: [session]),
-              (value.attempts ?? []).allSatisfy({ $0.matches(passages: session.passages) }) else { return false }
+              value.orderedAttempts(in: session).count == (value.attempts ?? []).count else { return false }
         try PracticeLibrary(corrections: [value]).validate()
         var candidate = self
         guard candidate.upsert(value) else { return false }
@@ -132,9 +148,7 @@ public struct PracticeLibrary: Codable, Sendable {
             guard let passages = cached[session.id], let passage = passages[correction.sourcePassageID],
                   passage.revisionKey == correction.revisionKey, passage.text == correction.original else { return nil }
             guard let attempts = correction.attempts else { return correction }
-            let valid = attempts.filter { attempt in
-                passages[attempt.passageID].map { attempt.matches(passages: [$0]) } ?? false
-            }
+            let valid = correction.orderedAttempts(in: session)
             guard valid.count != attempts.count else { return correction }
             var updated = correction
             updated.attempts = valid
@@ -198,6 +212,8 @@ public struct PracticeLibrary: Codable, Sendable {
                   c.topic.map({ text($0, 4_000) }) ?? true,
                   c.context.map({ text($0, 4_000 - topicSize) }) ?? true,
                   attempts.count <= 2, Set(attempts.map(\.passageID)).count == attempts.count,
+                  c.status != .practiced || attempts.contains(where: { $0.result == .accepted }) ||
+                    (attempts.count == 2 && attempts.allSatisfy({ $0.result == .needsRetry })),
                   attempts.allSatisfy({ $0.passageID != c.sourcePassageID && $0.isValid }) else { throw ArchiveError.invalid }
         }
     }
