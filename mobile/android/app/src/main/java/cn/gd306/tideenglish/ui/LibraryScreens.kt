@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cn.gd306.tideenglish.TideEnglishViewModel
 import cn.gd306.tideenglish.R
+import cn.gd306.tideenglish.core.CorrectionSource
 import cn.gd306.tideenglish.core.ConversationTheme
 import cn.gd306.tideenglish.core.TopicBrief
 import cn.gd306.tideenglish.core.WordState
@@ -209,7 +210,7 @@ private fun CurrentTopicDialog(
 }
 
 @Composable
-internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection) -> Unit, onReviewConsent: () -> Unit = {}) {
+internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection) -> Unit, onReviewConsent: () -> Unit = {}, onCheckCorrection: (CorrectionSource) -> Unit = {}) {
     val translation = rememberQuickTranslationState(vm)
     val definitionContext = androidx.compose.ui.platform.LocalContext.current
     val definitions = remember(definitionContext.applicationContext, vm.learningDataGeneration) { DefinitionStore.shared(definitionContext.applicationContext, vm.learningDataGeneration.toLong()) }
@@ -287,7 +288,7 @@ internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection)
     }
     practiceLibrary?.let { corrections ->
         PracticeLibrarySheet(vm, corrections, onRehearse = { practiceLibrary = null; onRehearse(it) },
-            onDismiss = { practiceLibrary = null })
+            onDismiss = { practiceLibrary = null }, onCheckCorrection = onCheckCorrection)
     }
     flashcards?.let { FlashcardsDialog(it, onDismiss = { flashcards = null }) }
     selected?.let { word -> WordDialog(vm, word, definitions, onReviewConsent = onReviewConsent, onRemove = { vm.hideWord(word.id); selected = null }, onDismiss = { selected = null }) }

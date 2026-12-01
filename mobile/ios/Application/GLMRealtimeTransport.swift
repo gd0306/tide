@@ -167,6 +167,9 @@ import TideEnglishCore
                         try advanceHistory(token: token)
                     } else if started { onEvent?(event) }
                 }
+                if started {
+                    for id in update.completedTranscriptIDs { onEvent?(["type": "session.transcript.completed", "turn_id": id]) }
+                }
                 // The decoder already bounded and validated JSON before this small ack read.
                 if let event = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if event["type"] as? String == "input_audio_buffer.speech_started" {

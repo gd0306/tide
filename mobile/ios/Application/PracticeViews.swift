@@ -117,7 +117,7 @@ struct PracticeShelfView: View {
                     }
                 } else {
                     let values = coordinator.store.practice.corrections.reversed().filter {
-                        $0.languageID == coordinator.language.id && matches($0.original, $0.corrected, $0.explanation)
+                        $0.languageID == coordinator.language.id && matches($0.original, $0.corrected, $0.explanation, $0.topic ?? "", $0.context ?? "")
                     }
                     if values.isEmpty {
                         empty(title: "No saved corrections", symbol: "text.book.closed",
@@ -125,19 +125,14 @@ struct PracticeShelfView: View {
                     }
                     ForEach(values) { correction in
                         NavigationLink {
-                            List {
-                                Section(UI("What you said")) { Text(correction.original) }
-                                Section(UI("Suggested wording")) { Text(correction.corrected) }
-                                Section(UI("Explanation")) { Text(correction.explanation) }
-                                Button(UI("Say it again"), systemImage: "mic") { rehearse(correction) }
-                                    .disabled(coordinator.isRunning || coordinator.hasContinuation)
-                                    .accessibilityIdentifier("rehearse-correction")
-                            }.scrollContentBackground(.hidden).background(TideEnglishColor.cream)
-                                .navigationTitle(UI("Saved correction")).navigationBarTitleDisplayMode(.inline)
+                            CorrectionNotebookDetail(correction: correction, coordinator: coordinator, rehearse: rehearse)
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(correction.corrected)
-                                Text(correction.original).font(.subheadline).foregroundStyle(TideEnglishColor.secondary)
+                                Text(correction.topic.map(UI) ?? correction.original)
+                                if correction.topic != nil {
+                                    Text(correction.original).font(.subheadline).foregroundStyle(TideEnglishColor.secondary)
+                                        .lineLimit(2)
+                                }
                             }
                         }.accessibilityIdentifier("saved-correction-row")
                             .swipeActions {
@@ -158,6 +153,98 @@ struct PracticeShelfView: View {
     private func empty(title: String, symbol: String, detail: String) -> some View {
         ContentUnavailableView(UI(search.isEmpty ? title : "No matches"), systemImage: symbol,
                                description: Text(UI(search.isEmpty ? detail : "Try another word or phrase.")))
+    }
+}
+
+private struct CorrectionNotebookDetail: View {
+    let correction: SavedCorrection
+    let coordinator: ConversationCoordinator
+    let rehearse: (SavedCorrection) -> Void
+    @State private var showingAnswer = false
+    @State private var showingSource = false
+
+    var body: some View {
+        List {
+            if let topic = correction.topic {
+                Section(UI("Topic")) { Text(UI(topic)).font(.headline) }
+            }
+            if let context = correction.context {
+                Section(UI("Context")) {
+                    Text(presentedContext(context)).textSelection(.enabled).accessibilityIdentifier("repair-context")
+                }
+            }
+            if let status = correction.status {
+                LabeledContent(UI("Rephrasing practice")) {
+                    Text(UI(statusLabel(status)))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(UI("Rephrasing practice"))
+                .accessibilityValue(UI(statusLabel(status)))
+                .accessibilityIdentifier("repair-record-status")
+            }
+            Section {
+                Button(UI(showingAnswer ? "Hide suggested wording" : "Show suggested wording")) {
+                    showingAnswer.toggle()
+                }.accessibilityIdentifier("repair-reveal-answer")
+                Button(UI("Say it again"), systemImage: "mic") { rehearse(correction) }
+                    .disabled(coordinator.isRunning || coordinator.hasContinuation)
+                    .accessibilityIdentifier("rehearse-correction")
+            }
+            if showingAnswer {
+                Section(UI("What you said")) { Text(correction.original).textSelection(.enabled) }
+                Section(UI("Suggested wording")) {
+                    Text(correction.corrected).textSelection(.enabled).accessibilityIdentifier("repair-corrected")
+                }
+                Section(UI("Explanation")) { Text(correction.explanation).textSelection(.enabled) }
+                if let attempts = correction.attempts, !attempts.isEmpty {
+                    Section(UI("Previous attempts")) {
+                        ForEach(attempts, id: \.passageID) { attempt in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(attempt.text).accessibilityIdentifier("repair-attempt-text")
+                                Text(UI(attemptLabel(attempt.result))).font(.subheadline.weight(.medium))
+                                    .accessibilityIdentifier("repair-attempt-result")
+                                Text(attempt.feedback).font(.subheadline).foregroundStyle(TideEnglishColor.secondary)
+                            }.textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            if correction.matches(sessions: coordinator.store.sessions) {
+                Button(UI("Open original conversation"), systemImage: "text.bubble") { showingSource = true }
+                    .accessibilityIdentifier("repair-open-source")
+            }
+        }
+        .scrollContentBackground(.hidden).background(TideEnglishColor.cream)
+        .navigationTitle(UI("Saved correction")).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingSource) {
+            EditableTranscriptView(sessionID: correction.sourceSessionID, coordinator: coordinator,
+                                   focusedPassageID: correction.sourcePassageID)
+        }
+    }
+
+    private func statusLabel(_ status: CorrectionRepairStatus) -> String {
+        switch status {
+        case .pending: "Ready to practice"
+        case .practiced: "Practiced"
+        case .skipped: "Skipped"
+        case .uncertain: "Couldn’t verify rephrasing"
+        }
+    }
+
+    private func attemptLabel(_ result: RepairAttemptResult) -> String {
+        switch result {
+        case .accepted: "Accepted"
+        case .needsRetry: "Key error remained"
+        case .uncertain: "Uncertain"
+        }
+    }
+
+    private func presentedContext(_ text: String) -> String {
+        text.components(separatedBy: "\n").map { line in
+            if line.hasPrefix("USER: ") { return UI("YOU") + " · " + line.dropFirst(6) }
+            if line.hasPrefix("ASSISTANT: ") { return UI("TIDE") + " · " + line.dropFirst(11) }
+            return line
+        }.joined(separator: "\n")
     }
 }
 

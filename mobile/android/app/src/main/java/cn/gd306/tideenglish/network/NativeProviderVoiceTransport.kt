@@ -40,6 +40,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
  private val pendingHistory=mutableSetOf<String>()
  var started=false;private set
  var isMuted=false;private set
+ val canUpdateInstructions get() = selected?.provider == ModelProvider.GLM
  suspend fun connect(instructions:String,history:JsonArray=JsonArray(emptyList()),language:String?=null)=withContext(Dispatchers.Main.immediate) {
   disconnect();isMuted=false;val epoch=attempt
   val config=configuration().validated();require(config.provider in listOf(ModelProvider.GLM,ModelProvider.GEMINI))
@@ -103,6 +104,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    if(update.clearPlayback) audio.clearPlayback()
    if(started) {
     update.events.filter { it.str("type")!="session.started" }.forEach { onEvent?.invoke(it) }
+    update.completedTranscriptIDs.distinct().forEach { onEvent?.invoke(finalizedTranscript(it)) }
     update.audio.filter { !isMuted }.forEach { if(!audio.enqueue(it)) throw NativeVoiceException("Voice playback could not keep up. Please reconnect.") }
    }
   } catch(e:Exception) { fail(epoch,if(e is NativeVoiceException) e else NativeVoiceException("Native voice returned an invalid response.")) }

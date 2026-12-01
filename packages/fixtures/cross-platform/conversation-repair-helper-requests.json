@@ -1,0 +1,70 @@
+[
+  {
+    "requestID": "11111111-1111-4111-8111-111111111110",
+    "purpose": "assessment",
+    "instructions": "Return a grounded language correction.",
+    "input": "{\"user\": \"Yo gusto café.\", \"assistant\": \"Di Me gusta el café.\"}",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "correction",
+            "none",
+            "uncertain"
+          ]
+        },
+        "originalQuote": {
+          "type": "string"
+        },
+        "correctedQuote": {
+          "type": "string"
+        },
+        "corrected": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "originalQuote",
+        "correctedQuote",
+        "corrected",
+        "explanation"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "requestID": "11111111-1111-4111-8111-111111111111",
+    "purpose": "assessment",
+    "instructions": "Judge the semantic rephrasing.",
+    "input": "{\"attempt\": \"A mí me gusta el café.\", \"corrected\": \"Me gusta el café.\"}",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "needsRetry",
+            "skip",
+            "newTopic",
+            "uncertain"
+          ]
+        },
+        "feedback": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "feedback"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

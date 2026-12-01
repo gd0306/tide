@@ -283,7 +283,7 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
                 val accepted = vm.hasScopedConsent(purpose)
                 Column {
                     Text(modelPurposeLabel(purpose), style = MaterialTheme.typography.titleSmall)
-                    Text(target.profile.label, style = MaterialTheme.typography.bodySmall)
+                    Text(target.label, style = MaterialTheme.typography.bodySmall)
                     if (accepted || vm.hasAnyConsent(target)) TideEnglishTextButton(onClick = {
                         permissionDetails = false; revokeRecipient = target
                     }) { Text(stringResource(R.string.model_route_revoke)) }
@@ -302,7 +302,7 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
             }
         }, dismissButton = { TideEnglishTextButton(onClick = { permissionDetails = false }) { Text(stringResource(R.string.common_close)) } })
     revokeRecipient?.let { target ->
-        ConfirmDialog(stringResource(R.string.model_route_revoke), stringResource(R.string.model_route_revoke_message, target.profile.label),
+        ConfirmDialog(stringResource(R.string.model_route_revoke), stringResource(R.string.model_route_revoke_message, target.label),
             stringResource(R.string.settings_revoke_consent_button), { vm.revokeModelConsent(target); revokeRecipient = null },
             { revokeRecipient = null })
     }
@@ -376,7 +376,7 @@ private fun ConfirmDialog(title: String, message: String, confirm: String, onCon
 
 @Composable
 internal fun TranscriptDialog(vm: TideEnglishViewModel, session: SessionRecord, onDismiss: () -> Unit,
-    onCheckCorrection: (CorrectionSource) -> Unit) {
+    onCheckCorrection: (CorrectionSource) -> Unit, initialPassageID: String? = null) {
     var correcting by remember { mutableStateOf<Passage?>(null) }
     val scope = rememberCoroutineScope()
     val rehearsalTitle = stringResource(R.string.practice_correction_rehearse)
@@ -388,12 +388,13 @@ internal fun TranscriptDialog(vm: TideEnglishViewModel, session: SessionRecord, 
     }
     val meaning = vm.archive.preferences.meaningLanguage
     val sourceLanguageSelected = liveSession.languageID == vm.language.id
+    val transcriptState = rememberLazyListState(liveSession.passages.indexOfFirst { it.id == initialPassageID }.let { it + 1 })
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = TideEnglishColors.Surface) {
             Column(Modifier.padding(vertical = 12.dp).testTag("history-transcript")) {
                 SettingsSheetHeader(practiceHistoryTitle(liveSession, rehearsalTitle), onDismiss, R.string.common_close)
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("history-transcript-list"),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    state = transcriptState, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     item {
                         Text("${formatDate(liveSession.startedAt)} · ${pluralStringResource(R.plurals.history_passages_count, liveSession.passages.size, liveSession.passages.size)}", color = TideEnglishColors.Secondary)
                         if (vm.assessmentWaitingForOriginalModel(liveSession.id)) {

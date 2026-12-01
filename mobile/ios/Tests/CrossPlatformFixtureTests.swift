@@ -16,6 +16,8 @@ final class CrossPlatformFixtureTests: XCTestCase {
         var archive = try Archive.decode(data)
         XCTAssertNil(archive.sessions.first?.practiceKind, "A repair inside a conversation must not convert the whole session to a correction drill")
         XCTAssertEqual(archive.sessions.first?.passages.count, 3)
+        let session = try XCTUnwrap(archive.sessions.first)
+        XCTAssertEqual(session.cachedTranslation(for: session.passages[0], meaningLanguage: "Chinese (Simplified)"), "我喜欢咖啡")
         XCTAssertEqual(try content(data), try content(archive.encoded()))
         let roundTrip = try Archive.decode(archive.encoded())
         XCTAssertEqual(try content(data), try content(roundTrip.encoded()))

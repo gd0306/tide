@@ -149,6 +149,17 @@ public struct ConversationRepairSession: Sendable {
         }
     }
 
+    /// A reply to an invitation is not independent evidence until its intent is known.
+    public func unresolvedReply(session: SessionRecord, modelIdentity: String) -> Passage? {
+        let active: Active
+        switch state {
+        case .awaiting(let value), .judging(let value, _): active = value
+        default: return nil
+        }
+        guard isCurrent(active.extraction, session: session, passages: session.passages, modelIdentity: modelIdentity) else { return nil }
+        return nextReply(after: active, passages: session.passages)
+    }
+
     /// Guidance for the actual conversation reply, never a separate spoken response.
     public var replyGuidance: String? {
         guard let correction = pendingCorrection else { return nil }

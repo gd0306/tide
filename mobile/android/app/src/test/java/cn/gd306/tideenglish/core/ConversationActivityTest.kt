@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationActivityTest {
+    @Test fun aPendingExercisePausesCheckInsWithoutExtendingTheIdleLimit() {
+        val activity = ConversationActivity(0.0)
+        assertEquals(ConversationActivity.Action.Wait, activity.tick(15.0, allowCheckIn = false))
+        assertEquals(ConversationActivity.Action.CheckIn, activity.tick(17.0))
+        val expired = ConversationActivity(0.0)
+        assertEquals(ConversationActivity.Action.End, expired.tick(30.0, allowCheckIn = false))
+    }
+
     @Test fun oneCheckInAndExactDeadlineDespiteItsAudio() {
         val activity = ConversationActivity(100.0)
         assertEquals(ConversationActivity.Action.Wait, activity.tick(114.9))

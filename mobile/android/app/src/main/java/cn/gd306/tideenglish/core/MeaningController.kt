@@ -17,6 +17,12 @@ data class MeaningRequest(
     val cacheKey get() = if (recipient == null) cacheKey(revisionKey, meaningLanguage)
         else "caption3/$meaningLanguage/$recipient::$revisionKey"
 
+    /** Archive an interoperable history snapshot; live reads still use the recipient-specific key. */
+    fun storeTranslation(translations: MutableMap<String, String>, value: String) {
+        translations[cacheKey] = value
+        translations[cacheKey(revisionKey, meaningLanguage)] = value
+    }
+
     /** Caption text sent to the translation helper. Must match what the learner sees for this revision. */
     val translationInput get() = translationInput(text)
 

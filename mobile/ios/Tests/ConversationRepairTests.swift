@@ -2,6 +2,22 @@ import XCTest
 @testable import TideEnglishCore
 
 final class ConversationRepairTests: XCTestCase {
+    func testUnresolvedRephrasingIsDeferredUntilItsJudgmentWithoutPenalizingTopicChanges() throws {
+        var session = conversation()
+        var repair = ConversationRepairSession()
+        _ = try ready(&repair, session)
+        XCTAssertNil(repair.unresolvedReply(session: session, modelIdentity: model))
+        session.append(turn("reply", .user, "Me gusta el café.", 20_000))
+        let reply = try XCTUnwrap(repair.unresolvedReply(session: session, modelIdentity: model))
+        XCTAssertEqual(reply.revisionKey, "reply:0")
+        let request = try XCTUnwrap(repair.beginAttempt(session: session, passageID: "reply", modelIdentity: model))
+        XCTAssertEqual(repair.unresolvedReply(session: session, modelIdentity: model)?.revisionKey, reply.revisionKey)
+        XCTAssertNil(repair.unresolvedReply(session: session, modelIdentity: "different-recipient"))
+        _ = repair.resolveAttempt(request, result: .init(outcome: .newTopic, feedback: ""), session: session, modelIdentity: model)
+        XCTAssertNil(repair.unresolvedReply(session: session, modelIdentity: model))
+        XCTAssertNil(session.fragments.last?.repairAssisted, "A topic change is not failed or assisted repair evidence")
+    }
+
     func testOversizedFirstRepairFinishesInsteadOfBlockingLaterConversation() throws {
         var session = conversation()
         var repair = ConversationRepairSession()

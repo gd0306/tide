@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import cn.gd306.tideenglish.R
+import cn.gd306.tideenglish.core.OpenAITranscriptTurns
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -598,7 +599,11 @@ class LiveTransport(
     private fun emitEvent(attempt: Attempt, event: JsonObject) {
         val type = event.string("type") ?: return
         if (!event.isSafeForCoordinator(type)) return
-        scope.launch { if (isCurrent(attempt)) onEvent?.invoke(event) }
+        scope.launch {
+            if (!isCurrent(attempt)) return@launch
+            try { attempt.transcriptTurns.normalize(event).forEach { onEvent?.invoke(it) } }
+            catch (_: OpenAITranscriptTurns.LimitException) { fail(attempt, applicationContext.getString(R.string.error_transport_invalid_event)) }
+        }
     }
 
     private fun emitLevels(input: Double, output: Double, attempt: Attempt? = null) {
@@ -638,6 +643,7 @@ class LiveTransport(
         val previousAudioMode: Int,
         val previousSpeakerphone: Boolean,
     ) {
+        val transcriptTurns = OpenAITranscriptTurns()
         var networkRecovery: VoiceConnectionRecovery? = null
         var deviceCallback: AudioDeviceCallback? = null
         var focusRequest: AudioFocusRequest? = null
@@ -702,7 +708,9 @@ private fun JsonObject.isSafeForCoordinator(type: String): Boolean = when (type)
         this["delta"].isAbsentOrPrimitive() &&
             this["start_ms"].isAbsentOrPrimitive() &&
             this["end_ms"].isAbsentOrPrimitive() &&
-            this["event_id"].isAbsentOrPrimitive()
+            this["event_id"].isAbsentOrPrimitive() &&
+            this["item_id"].isAbsentOrPrimitive() && this["response_id"].isAbsentOrPrimitive() &&
+            this["turn_id"].isAbsentOrPrimitive()
     "session.delegation.created" -> (this["delegation"] as? JsonObject)?.let {
         it["target"].isAbsentOrPrimitive() && it["id"].isAbsentOrPrimitive()
     } ?: true

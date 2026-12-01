@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import cn.gd306.tideenglish.ui.tideStringResource as stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -125,7 +126,8 @@ internal fun TalkScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("talk-screen")) {
     val scrollPage = LocalDensity.current.fontScale > 1.3f ||
-        maxHeight < if (!vm.isRunning && !vm.hasContinuation) 520.dp else 480.dp
+        maxHeight < if (vm.repairPresentation.correction != null) 620.dp
+        else if (!vm.isRunning && !vm.hasContinuation) 520.dp else 480.dp
     val compact = !scrollPage && maxHeight < 620.dp
     val hasMandarinReading = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
         vm.language.id == "zh" && cn.gd306.tideenglish.core.MandarinPinyin.containsHan(caption)
@@ -258,6 +260,20 @@ internal fun TalkScreen(
         if (vm.session?.topics?.lastOrNull()?.sources?.isNotEmpty() == true) {
             TideEnglishTextButton(onClick = { transcript = vm.session }) { Text(stringResource(R.string.topics_sources_heading)) }
         }
+        }
+        vm.repairPresentation.correction?.let { correction ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()
+                .padding(top = 12.dp).testTag("active-conversation-repair")) {
+                Text(stringResource(when {
+                    vm.repairPresentation.phase == cn.gd306.tideenglish.core.ConversationRepairPhase.judging -> R.string.repair_checking_attempt
+                    correction.attempts.isNullOrEmpty() -> R.string.repair_try_again
+                    else -> R.string.repair_last_attempt
+                }), style = MaterialTheme.typography.bodyMedium, color = TideEnglishColors.Ink, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                TideEnglishTextButton(onClick = vm::skipRepair, modifier = Modifier.heightIn(min = 48.dp).testTag("skip-conversation-repair")) {
+                    Text(stringResource(R.string.repair_skip))
+                }
+            }
         }
         if (vm.working) {
             Spacer(Modifier.height(12.dp))

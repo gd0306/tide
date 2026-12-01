@@ -13,6 +13,7 @@ struct HostedConnectRequest {
 }
 
 @MainActor final class LiveTransport: NSObject {
+    private var transcriptTurns = OpenAITranscriptTurns()
     var onEvent: (([String: Any]) -> Void)?
     var onLevels: ((Double, Double) -> Void)?
     var onFailure: ((String) -> Void)?
@@ -261,10 +262,21 @@ extension LiveTransport: RTCDataChannelDelegate, RTCPeerConnectionDelegate {
     nonisolated func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         let data = buffer.data
         Task { @MainActor [weak self] in
-            guard let self, dataChannel === self.channel,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-            if json["type"] as? String == "session.started" { self.started = true }
-            self.onEvent?(json)
+            guard let self, dataChannel === self.channel else { return }
+            guard data.count <= 262_144 else {
+                self.onFailure?("The voice transcript reached its safe limit. Start a new conversation to continue.")
+                return
+            }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            if json["type"] as? String == "session.started", !self.started {
+                self.started = true
+                self.transcriptTurns = OpenAITranscriptTurns()
+            }
+            do {
+                for event in try self.transcriptTurns.normalize(json) { self.onEvent?(event) }
+            } catch {
+                self.onFailure?("The voice transcript reached its safe limit. Start a new conversation to continue.")
+            }
         }
     }
     nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}

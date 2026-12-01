@@ -45,6 +45,19 @@ test('helper input allows only bounded transient teaching fields and the Android
   assert.equal(((snapshot.schema?.properties as any).nextGoal as any).type, 'string');
 });
 
+test('both contextual repair schemas use the existing bounded assessment channel', async () => {
+  const requests = JSON.parse(await readFile(new URL('../../../packages/fixtures/cross-platform/conversation-repair-helper-requests.json', import.meta.url), 'utf8'));
+  assert.equal(requests.length, 2);
+  for (const source of requests) {
+    const parsed = parseHostedHelperInput(source);
+    assert.equal(parsed.purpose, 'assessment');
+    const body = hostedHelperBody(parsed);
+    assert.equal(body.text?.format.strict, true);
+    assert.deepEqual(body.text?.format.schema, source.schema);
+    assert.throws(() => parseHostedHelperInput({ ...source, purpose: 'lookup' }), { code: 'invalid_hosted_helper_request' });
+  }
+});
+
 test('helper body fixes provider, persistence, tier, output and tools independently of the caller', () => {
   const simple = hostedHelperBody(parseHostedHelperInput(input()));
   assert.equal(simple.model, HOSTED_HELPER_MODEL); assert.equal(simple.store, false); assert.equal(simple.background, false);

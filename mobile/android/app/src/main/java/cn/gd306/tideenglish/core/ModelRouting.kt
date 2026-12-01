@@ -87,8 +87,18 @@ internal fun SavedModelProfile.nativeVoiceRecipient(policy: ReleaseModelPolicy):
     }
 }
 
-internal data class ModelConsentTarget(val purpose: ModelPurpose, val profile: SavedModelProfile, val native: NativeVoiceRecipient?) {
-    val keys: Set<String> get() = setOfNotNull(profile.identity().recipient, native?.permissionKey(profile))
+/** Hosted audio/text permission is separate from every direct provider permission. */
+internal data class HostedModelConsent(val origin: String) {
+    val key: String get() = "hosted/v1/" + java.security.MessageDigest.getInstance("SHA-256")
+        .digest(origin.trimEnd('/').toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    fun isAccepted(grants: Set<String>): Boolean = key in grants
+}
+
+internal data class ModelConsentTarget(val purpose: ModelPurpose, val profile: SavedModelProfile,
+    val native: NativeVoiceRecipient?, val hosted: HostedModelConsent? = null) {
+    val keys: Set<String> get() = hosted?.let { setOf(it.key) }
+        ?: setOfNotNull(profile.identity().recipient, native?.permissionKey(profile))
+    val label: String get() = hosted?.let { "Tide minutes · ${it.origin}" } ?: profile.label
 }
 
 internal data class ModelRoute(val profile: SavedModelProfile, val purpose: ModelPurpose, val revision: Long, val credentialRevision: Long) {

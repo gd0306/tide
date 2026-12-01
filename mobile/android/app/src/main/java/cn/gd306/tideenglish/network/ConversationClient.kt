@@ -4,12 +4,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class HelperPurpose(val wireValue: String) {
     MEANING("meaning"), ASSESSMENT("assessment"), LOOKUP("lookup"), DELEGATION("delegation"),
     TYPED_REPLY("typed_reply"), TOPIC("topic"), HELP("help")
+}
+
+internal fun finalizedTranscript(turnID: String): JsonObject = buildJsonObject {
+    put("type", "session.transcript.completed")
+    put("turn_id", turnID)
 }
 
 interface TeachingClient {

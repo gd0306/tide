@@ -318,4 +318,23 @@
     <string name="model_route_revoke_all">Retirar todos los permisos de IA</string>
     <string name="model_route_revoke_message">¿Retirar el permiso para %1$s? Afectará a todos los usos de este destinatario.</string>
     <string name="model_catalog_duplicate">Este modelo y su dirección ya están configurados. Selecciona esa entrada para editarla.</string>
+    <string name="repair_try_again">Intenta decirlo de nuevo con tus propias palabras.</string>
+    <string name="repair_last_attempt">Inténtalo una vez más antes de continuar.</string>
+    <string name="repair_checking_attempt">Revisando cómo lo has expresado…</string>
+    <string name="repair_skip">Omitir y seguir conversando</string>
+    <string name="repair_topic">Tema de conversación</string>
+    <string name="repair_review_prompt">Intenta decirlo con tus propias palabras antes de ver la respuesta.</string>
+    <string name="repair_reveal_answer">Mostrar respuesta</string>
+    <string name="repair_hide_answer">Ocultar respuesta</string>
+    <string name="repair_attempt_number">Intento %1$d</string>
+    <string name="repair_attempt_text">Lo que dijiste</string>
+    <string name="repair_feedback">Comentarios</string>
+    <string name="repair_attempt_accepted">Corrección aplicada</string>
+    <string name="repair_attempt_needs_retry">Necesitó otro intento</string>
+    <string name="repair_status_pending">Pendiente de practicar</string>
+    <string name="repair_status_practiced">Practicado</string>
+    <string name="repair_status_skipped">Omitido</string>
+    <string name="repair_status_uncertain">No se pudo evaluar</string>
+    <string name="repair_view_conversation">Ver conversación original</string>
+    <string name="model_consent_hosted_recipient">Con tu permiso, Tide envía audio del micrófono y texto seleccionado a OpenAI mediante su servicio en %1$s. Este permiso es independiente del de proveedores directos. Se aplican las reglas de conservación y facturación del proveedor.</string>
 </resources>

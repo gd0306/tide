@@ -219,7 +219,7 @@ private fun LanguageDropdown(title: String, subtitle: String, tag: String,
 
 @Composable
 internal fun AIConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit, configuration: cn.gd306.tideenglish.core.ProviderConfiguration = cn.gd306.tideenglish.core.ProviderConfiguration(),
-                             native: cn.gd306.tideenglish.core.NativeVoiceRecipient? = null) {
+                             native: cn.gd306.tideenglish.core.NativeVoiceRecipient? = null, hostedOrigin: String? = null) {
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
@@ -239,7 +239,8 @@ internal fun AIConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit, configu
                     modifier = Modifier.semantics { heading() }.testTag("ai-consent-title"),
                 )
                 Text(
-                    stringResource(R.string.model_consent_recipient, configuration.provider.displayName, configuration.baseURL, configuration.model),
+                    if (hostedOrigin != null) stringResource(R.string.model_consent_hosted_recipient, hostedOrigin)
+                    else stringResource(R.string.model_consent_recipient, configuration.provider.displayName, configuration.baseURL, configuration.model),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (native != null) Text(stringResource(R.string.model_consent_native, native.endpoint,

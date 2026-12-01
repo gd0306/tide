@@ -25,7 +25,7 @@ class ConversationActivity(now: Double) {
     fun assistantActive(now: Double) { if (!checkedIn && now <= outputDeadline) quietSince = now }
     fun inputActive(now: Double) { lastInput = now }
     fun typing(now: Double) { if (typingStarted == null) typingStarted = now; lastTyping = now }
-    fun tick(now: Double, muted: Boolean = false, busy: Boolean = false): Action {
+    fun tick(now: Double, muted: Boolean = false, busy: Boolean = false, allowCheckIn: Boolean = true): Action {
         if (busy && busyStarted == null) busyStarted = now
         if (!busy) busyStarted = null
         val recentInput = !muted && lastInput?.let { now - it < 1.5 } == true
@@ -36,7 +36,7 @@ class ConversationActivity(now: Double) {
         if (busy) busyStarted?.let { deadline = max(deadline, it + RESPONSE_GRACE_SECONDS) }
         if (now >= deadline) return Action.End
         if (deadline - now <= 5) return Action.Warning(ceil(deadline - now).toInt())
-        if (!checkedIn && !muted && !recentInput && !editing && !busy && now - quietSince >= CHECK_IN_SECONDS) {
+        if (allowCheckIn && !checkedIn && !muted && !recentInput && !editing && !busy && now - quietSince >= CHECK_IN_SECONDS) {
             checkedIn = true; return Action.CheckIn
         }
         return Action.Wait

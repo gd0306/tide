@@ -490,4 +490,23 @@
     <string name="model_route_revoke_all">撤回全部 AI 授权</string>
     <string name="model_route_revoke_message">撤回 %1$s 的授权？使用此收件方的所有功能都将受影响。</string>
     <string name="model_catalog_duplicate">此模型和端点已配置。请选择对应条目编辑。</string>
+    <string name="repair_try_again">试着用自己的话再说一次。</string>
+    <string name="repair_last_attempt">再试一次，然后继续聊。</string>
+    <string name="repair_checking_attempt">正在检查这次重说…</string>
+    <string name="repair_skip">跳过，继续聊</string>
+    <string name="repair_topic">对话话题</string>
+    <string name="repair_review_prompt">先试着用自己的话说一遍，再查看答案。</string>
+    <string name="repair_reveal_answer">查看答案</string>
+    <string name="repair_hide_answer">隐藏答案</string>
+    <string name="repair_attempt_number">第 %1$d 次重说</string>
+    <string name="repair_attempt_text">你重说的话</string>
+    <string name="repair_feedback">反馈</string>
+    <string name="repair_attempt_accepted">已改正</string>
+    <string name="repair_attempt_needs_retry">仍需练习</string>
+    <string name="repair_status_pending">待练习</string>
+    <string name="repair_status_practiced">已练习</string>
+    <string name="repair_status_skipped">已跳过</string>
+    <string name="repair_status_uncertain">未能判断</string>
+    <string name="repair_view_conversation">查看原对话</string>
+    <string name="model_consent_hosted_recipient">经你同意后，潮语会通过 %1$s 的服务向 OpenAI 发送麦克风音频和所选对话文字。此许可与直连模型服务商分开。服务商的数据保留与计费规则适用。</string>
 </resources>

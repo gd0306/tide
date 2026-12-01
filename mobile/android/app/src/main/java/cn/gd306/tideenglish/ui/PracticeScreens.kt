@@ -113,10 +113,13 @@ internal fun SaveExpressionAction(vm: TideEnglishViewModel, expression: SavedExp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PracticeLibrarySheet(vm: TideEnglishViewModel, corrections: Boolean,
-    onRehearse: (SavedCorrection) -> Unit, onDismiss: () -> Unit) {
+    onRehearse: (SavedCorrection) -> Unit, onDismiss: () -> Unit,
+    onCheckCorrection: (CorrectionSource) -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedID by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteID by rememberSaveable { mutableStateOf<String?>(null) }
+    var sourceID by rememberSaveable { mutableStateOf<String?>(null) }
+    var sourcePassageID by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val languageID = vm.language.id
     val library = vm.archive.practice
@@ -125,7 +128,7 @@ internal fun PracticeLibrarySheet(vm: TideEnglishViewModel, corrections: Boolean
     val expressions = if (corrections) emptyList() else library?.expressions.orEmpty()
         .filter { it.languageID == languageID && matches(it.text, it.meaning, it.context) }.sortedByDescending { it.createdAt }
     val entries = if (!corrections) emptyList() else library?.corrections.orEmpty()
-        .filter { it.languageID == languageID && matches(it.original, it.corrected, it.explanation) }.sortedByDescending { it.createdAt }
+        .filter { it.languageID == languageID && matches(it.original, it.corrected, it.explanation, it.topic.orEmpty(), it.context.orEmpty()) }.sortedByDescending { it.createdAt }
     val title = if (corrections) R.string.practice_library_corrections else R.string.practice_library_expressions
     val searchTitle = if (corrections) R.string.practice_library_correction_search else R.string.practice_library_expression_search
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TideEnglishColors.Cream,
@@ -150,7 +153,9 @@ internal fun PracticeLibrarySheet(vm: TideEnglishViewModel, corrections: Boolean
                     PracticeLibraryRow(expression.text, expression.meaning, "expression-${expression.id}") { selectedID = expression.id }
                 }
                 items(entries, key = { it.id }) { correction ->
-                    PracticeLibraryRow(correction.corrected, correction.original, "correction-${correction.id}") { selectedID = correction.id }
+                    val status = repairStatus(correction)?.let { stringResource(it) }.orEmpty()
+                    PracticeLibraryRow(correction.topic ?: correction.original, status.ifBlank { correction.context.orEmpty() },
+                        "correction-${correction.id}") { selectedID = correction.id }
                 }
             }
         }
@@ -164,13 +169,42 @@ internal fun PracticeLibrarySheet(vm: TideEnglishViewModel, corrections: Boolean
         }
     }
     entries.firstOrNull { it.id == selectedID }?.let { correction ->
+        var revealed by rememberSaveable(correction.id) { mutableStateOf(false) }
         PracticeDialog(stringResource(R.string.practice_library_corrections), { selectedID = null }, "saved-correction-detail") {
-            CorrectionDetails(correction)
+            correction.topic?.let { PracticeField(R.string.repair_topic, it) }
+            correction.context?.let { PracticeField(R.string.practice_context, it) }
+            repairStatus(correction)?.let { PracticeStatus(it) }
+            if (!revealed) Text(stringResource(R.string.repair_review_prompt), style = MaterialTheme.typography.bodyMedium)
+            PracticeButton(if (revealed) R.string.repair_hide_answer else R.string.repair_reveal_answer,
+                { revealed = !revealed }, "reveal-correction-answer")
+            if (revealed) {
+                CorrectionDetails(correction)
+                correction.attempts.orEmpty().forEachIndexed { index, attempt ->
+                    Text(stringResource(R.string.repair_attempt_number, index + 1), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() })
+                    PracticeField(R.string.repair_attempt_text, attempt.text)
+                    PracticeField(R.string.repair_feedback, attempt.feedback)
+                    PracticeStatus(when (attempt.result) {
+                        RepairAttemptResult.accepted -> R.string.repair_attempt_accepted
+                        RepairAttemptResult.needsRetry -> R.string.repair_attempt_needs_retry
+                        RepairAttemptResult.uncertain -> R.string.repair_status_uncertain
+                    })
+                }
+            }
+            if (correction.matches(vm.archive.sessions)) PracticeButton(R.string.repair_view_conversation, {
+                selectedID = null; sourceID = correction.sourceSessionID; sourcePassageID = correction.sourcePassageID
+            }, "open-correction-source")
             Button(onClick = { onRehearse(correction) }, enabled = vm.canStartPractice,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("rehearse-correction")) {
                 Text(stringResource(R.string.practice_correction_rehearse))
             }
             PracticeButton(R.string.common_delete, { deleteID = correction.id }, "delete-correction", enabled = !vm.isRunning)
+        }
+    }
+    sourceID?.let { id ->
+        vm.archive.sessions.firstOrNull { it.id.equals(id, true) }?.let { record ->
+            TranscriptDialog(vm, record, onDismiss = { sourceID = null; sourcePassageID = null },
+                onCheckCorrection = onCheckCorrection, initialPassageID = sourcePassageID)
         }
     }
     deleteID?.let { id ->
@@ -189,7 +223,7 @@ private fun PracticeLibraryRow(text: String, detail: String, tag: String, onClic
         shape = RoundedCornerShape(18.dp), color = TideEnglishColors.Surface) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = TideEnglishColors.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, color = TideEnglishColors.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -236,6 +270,15 @@ internal fun PracticeCorrectionDialog(state: CorrectionState, running: Boolean, 
             }
         }
     }
+}
+
+@StringRes
+private fun repairStatus(correction: SavedCorrection): Int? = when (correction.status) {
+    CorrectionRepairStatus.pending -> R.string.repair_status_pending
+    CorrectionRepairStatus.practiced -> R.string.repair_status_practiced
+    CorrectionRepairStatus.skipped -> R.string.repair_status_skipped
+    CorrectionRepairStatus.uncertain -> R.string.repair_status_uncertain
+    null -> R.string.repair_status_practiced.takeIf { correction.rehearsedAt != null }
 }
 
 @Composable

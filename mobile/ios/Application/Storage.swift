@@ -134,6 +134,20 @@ import TideEnglishCore
         guard try library.saveCorrection(value, sessions: archive.sessions) else { throw ArchiveError.invalid }
         try savePractice(library)
     }
+    func saveActiveRepair(_ value: SavedCorrection, session: SessionRecord) throws -> SessionRecord {
+        guard session.endedAt == nil, value.origin == .conversation, value.sourceSessionID == session.id,
+              let index = archive.sessions.firstIndex(where: { $0.id == session.id && $0.endedAt == nil }) else { throw ArchiveError.invalid }
+        var current = session
+        value.markAssistedAttempts(in: &current)
+        var candidate = archive
+        candidate.sessions[index] = current
+        var library = practice
+        guard try library.saveCorrection(value, sessions: candidate.sessions) else { throw ArchiveError.invalid }
+        candidate.practice = library
+        try commit(candidate, tickets: finalAssessmentTickets)
+        return current
+    }
+
     func deleteExpression(_ id: UUID) throws {
         var library = practice
         library.deleteExpression(id: id)

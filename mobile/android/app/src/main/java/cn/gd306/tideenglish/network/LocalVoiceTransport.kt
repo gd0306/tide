@@ -185,7 +185,9 @@ class LocalVoiceTransport(context:Context,private val scope:CoroutineScope,priva
  }
  private fun transcript(kind:String,text:String) {
   val start=clock; clock+=maxOf(1,text.length*50).toLong()
-  onEvent?.invoke(buildJsonObject { put("type","session.${kind}_transcript.delta"); put("delta",text); put("start_ms",start); put("end_ms",clock); put("event_id",UUID.randomUUID().toString()) })
+  val turnID = "device:" + UUID.randomUUID()
+  onEvent?.invoke(buildJsonObject { put("type","session.${kind}_transcript.delta"); put("delta",text); put("start_ms",start); put("end_ms",clock); put("event_id",UUID.randomUUID().toString()); put("turn_id",turnID) })
+  onEvent?.invoke(finalizedTranscript(turnID))
  }
  private fun emit(type:String) { onEvent?.invoke(buildJsonObject { put("type",type) }) }
 }

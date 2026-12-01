@@ -25,6 +25,121 @@ final class TideEnglishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ai-consent-agree"].waitForExistence(timeout: 5))
     }
 
+    private func repairPreview(_ scenario: String, extra: [String] = []) -> XCUIApplication {
+        practicePreview(["--preview-conversation-repair=" + scenario] + extra)
+    }
+
+    private func openRepairNotebook(_ app: XCUIApplication) {
+        app.buttons["tab-words"].tap()
+        let notebook = app.buttons["Correction notebook"]
+        revealInterfaceControl(notebook, in: app)
+        notebook.tap()
+        XCTAssertTrue(app.navigationBars["Correction notebook"].waitForExistence(timeout: 5))
+    }
+
+    func testAutomaticCorrectionSavesFastEquivalentRephrasingAndOpensSource() {
+        let app = repairPreview("rapid")
+        XCTAssertTrue(app.staticTexts["repair-finished"].waitForExistence(timeout: 10))
+        app.buttons["End conversation"].tap()
+        openRepairNotebook(app)
+        let row = app.buttons.matching(identifier: "saved-correction-row")
+        XCTAssertEqual(row.count, 1)
+        row.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["repair-context"].exists)
+        XCTAssertFalse(app.staticTexts["repair-corrected"].exists)
+        app.buttons["repair-reveal-answer"].tap()
+        revealInterfaceControl(app.staticTexts["repair-attempt-result"].firstMatch, in: app)
+        XCTAssertEqual(app.staticTexts["repair-attempt-result"].firstMatch.label, "Accepted")
+        XCTAssertTrue(app.staticTexts["repair-attempt-text"].firstMatch.label.contains("A mí"))
+        let source = app.buttons["repair-open-source"]
+        revealInterfaceControl(source, in: app)
+        source.tap()
+        XCTAssertTrue(app.navigationBars["Our conversation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Yo gusto café")).firstMatch.exists)
+    }
+
+    func testAutomaticCorrectionStopsAfterTwoAttempts() {
+        let app = repairPreview("retry")
+        XCTAssertTrue(app.staticTexts["repair-finished"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["repair-skip"].exists)
+        app.buttons["End conversation"].tap()
+        openRepairNotebook(app)
+        app.buttons["saved-correction-row"].tap()
+        app.buttons["repair-reveal-answer"].tap()
+        revealInterfaceControl(app.staticTexts["repair-attempt-result"].firstMatch, in: app)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "repair-attempt-result").count, 2)
+    }
+
+    func testDeviceConversationProducesOneReplyPerCorrectionTurn() {
+        let app = repairPreview("device")
+        func reply(_ text: String) {
+            let action = app.buttons["Type instead"]
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
+            action.tap()
+            let input = app.descendants(matching: .any)["typed-reply-input"].firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 5))
+            input.tap()
+            input.typeText(text)
+            let send = app.buttons["typed-reply-send"]
+            revealInterfaceControl(send, in: app)
+            send.tap()
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
+        }
+        reply("Yo gusto café.")
+        XCTAssertTrue(app.buttons["repair-skip"].waitForExistence(timeout: 10))
+        reply("A mí me gusta el café.")
+        XCTAssertTrue(app.staticTexts["repair-finished"].waitForExistence(timeout: 10))
+        app.buttons["End conversation"].tap()
+        app.buttons["Conversation transcript"].tap()
+        let replies = app.staticTexts.matching(identifier: "transcript-assistant-passage")
+        XCTAssertEqual(replies.count, 3)
+        XCTAssertEqual(replies.matching(NSPredicate(format: "label CONTAINS %@", "Correcto")).count, 1)
+    }
+
+    func testNativeConversationTreatsTopicChangeAsSkipWithoutFailedAttempt() {
+        let app = repairPreview("topic")
+        let finished = app.staticTexts["repair-finished"]
+        XCTAssertTrue(finished.waitForExistence(timeout: 10))
+        XCTAssertEqual(finished.label, "Rephrasing skipped")
+        app.buttons["End conversation"].tap()
+        openRepairNotebook(app)
+        app.buttons["saved-correction-row"].tap()
+        app.buttons["repair-reveal-answer"].tap()
+        XCTAssertFalse(app.staticTexts["repair-attempt-result"].exists)
+    }
+
+    func testRepairSkipRemainsReachableAtAccessibilitySize() {
+        let app = repairPreview("skip", extra: ["--preview-interface-theme=midnight", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let skip = app.buttons["repair-skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        revealTalkControl(skip, in: app)
+        keepVocabularyScreenshot(app, name: "repair-skip-midnight-large-type")
+        skip.tap()
+        XCTAssertFalse(skip.exists)
+        let finish = app.buttons["End conversation"]
+        revealTalkControl(finish, in: app)
+        finish.tap()
+        openRepairNotebook(app)
+        app.buttons["saved-correction-row"].tap()
+        let status = app.descendants(matching: .any)["repair-record-status"]
+        revealInterfaceControl(status, in: app)
+        XCTAssertEqual(status.value as? String, "Skipped")
+        XCTAssertFalse(app.staticTexts["repair-attempt-result"].exists)
+        keepVocabularyScreenshot(app, name: "repair-notebook-midnight-large-type")
+    }
+
+    func testEndedConversationRejectsLateRepairExtraction() {
+        let app = repairPreview("late")
+        app.buttons["start-conversation"].tap()
+        let correction = app.staticTexts["target-caption"]
+        XCTAssertTrue(correction.waitForExistence(timeout: 5))
+        XCTAssertTrue(correction.label.contains("Me gusta el café"))
+        app.buttons["End conversation"].tap()
+        openRepairNotebook(app)
+        XCTAssertTrue(app.staticTexts["No saved corrections"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["saved-correction-row"].waitForExistence(timeout: 5))
+    }
+
     private func openPracticeHistory(_ app: XCUIApplication) {
         app.buttons["tab-words"].tap()
         let history = app.buttons["Past conversations"]
@@ -1339,6 +1454,7 @@ final class TideEnglishUITests: XCTestCase {
         XCTAssertFalse(voice.label.contains("Follow current model"))
         XCTAssertTrue(vocabulary.label.contains("Follow current model"))
         XCTAssertTrue(vocabulary.label.contains("OpenAI"))
+        keepVocabularyScreenshot(app, name: "independent-model-role-settings")
     }
 
     private func revealTalkControl(_ control: XCUIElement, in app: XCUIApplication) {

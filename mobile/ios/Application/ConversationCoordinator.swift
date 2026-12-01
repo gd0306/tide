@@ -93,6 +93,80 @@ import TideEnglishCore
     @ObservationIgnored private lazy var personalDefaultAPI = makeAPI(.default, configuration: modelConfiguration)
     private var vocabularyAPI: APIClient { conversationProvider == .hosted ? api : personalVocabularyAPI }
     private var defaultAPI: APIClient { conversationProvider == .hosted ? api : personalDefaultAPI }
+    @ObservationIgnored private lazy var conversationRepair = ConversationRepairController(
+        context: { [weak self] in self?.repairContext() },
+        save: { [weak self] in self?.saveActiveRepair($0) == true },
+        use: { [weak self] usage in self?.addUsage(usage); self?.scheduleSave() },
+        deferAssessment: { [weak self] sessionID, passageID, revisionKey in
+            self?.deferRepairAssessment(sessionID: sessionID, passageID: passageID, revisionKey: revisionKey)
+        },
+        respond: { [weak self] query, context in
+            #if DEBUG && targetEnvironment(simulator)
+            if let self, let scenario = self.repairPreviewScenario {
+                return try await self.repairPreviewReply(query, scenario: scenario)
+            }
+            #endif
+            return try await context.client.respond(instructions: query.instructions(context), input: query.input,
+                                                    schema: query.schema, purpose: "assessment")
+        }
+    )
+    private var deferredRepairAssessment: (sessionID: UUID, passageID: String, revisionKey: String)?
+    private func deferUnresolvedRepairAssessment() {
+        guard let session, let passage = conversationRepair.unresolvedReply else { return }
+        deferRepairAssessment(sessionID: session.id, passageID: passage.id, revisionKey: passage.revisionKey)
+    }
+    private func deferRepairAssessment(sessionID: UUID, passageID: String, revisionKey: String) {
+        guard self.session?.id == sessionID else { return }
+        deferredRepairAssessment = (sessionID, passageID, revisionKey)
+        self.session?.assessments.removeAll { $0.passageID == passageID && $0.revisionKey == revisionKey }
+    }
+    private func assessmentWasDeferred(_ snapshot: SessionRecord, passage: Passage) -> Bool {
+        guard let deferredRepairAssessment else { return false }
+        return deferredRepairAssessment.sessionID == snapshot.id && deferredRepairAssessment.passageID == passage.id &&
+            deferredRepairAssessment.revisionKey == passage.revisionKey
+    }
+    var pendingRepair: SavedCorrection? { conversationRepair.pending }
+    var recordedRepairStatus: CorrectionRepairStatus? { conversationRepair.recordedStatus }
+    func skipRepair() {
+        guard conversationRepair.skip() else { return }
+        activity.learnerEngaged(now: activityNow); inactivitySeconds = nil
+        // A skip updates the next reply without producing a competing audio response.
+        if transport.isTurnBased || api.configuration.provider == .glm {
+            append("instructions", "The learner chose to skip rephrasing. Continue their topic without another invitation.", respond: false)
+        }
+    }
+
+    private func repairContext() -> ConversationRepairController.Context? {
+        guard state == .active, !AudioVerification.requested, let session, session.practiceKind != "correction",
+              api.route.isCurrent, api.canProcessAI(),
+              store.archive.sessions.contains(where: { $0.id == session.id && $0.endedAt == nil }) else { return nil }
+        #if DEBUG && targetEnvironment(simulator)
+        if isPreview && repairPreviewScenario == nil { return nil }
+        #endif
+        let recipient: String
+        if api.conversationProvider == .hosted {
+            guard let lease = api.hostedLease else { return nil }
+            recipient = lease.providerSessionID
+        } else {
+            guard let identity = try? ProviderConsent.identity(for: api.configuration) else { return nil }
+            recipient = identity
+        }
+        return ConversationRepairController.Context(session: session,
+            modelIdentity: session.id.uuidString + "|" + recipient, client: api, languageName: language.name,
+            meaningLanguage: store.preferences.meaningLanguage, topic: selectedTheme?.title)
+    }
+
+    private func saveActiveRepair(_ correction: SavedCorrection) -> Bool {
+        guard let current = repairContext(), current.session.id == correction.sourceSessionID else { return false }
+        do {
+            session = try store.saveActiveRepair(correction, session: current.session)
+            return true
+        } catch {
+            notice = "The correction couldn’t be saved. You can keep talking."
+            return false
+        }
+    }
+
     private let transport = ConversationVoiceTransport()
     private var fallbackTask: Task<Void, Never>?
     private var fallbackPromptTask: Task<Void, Never>?
@@ -208,6 +282,7 @@ import TideEnglishCore
         store.onSessionInvalidation = { [weak self] id in
             guard let self else { return }
             self.finalAssessments.cancel(id)
+            if self.session?.id == id { self.conversationRepair.reset() }
             self.correctionGeneration = UUID()
             if !self.isRunning, self.session?.id == id {
                 self.meanings.reset()
@@ -318,6 +393,12 @@ import TideEnglishCore
     func start(practice: PracticeStart?) {
         guard !isRunning, UIApplication.shared.applicationState == .active,
               UIApplication.shared.isProtectedDataAvailable else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if repairPreviewScenario == "late" {
+            prepareConversationRepairPreview(startDelayedScenario: true)
+            return
+        }
+        #endif
         var theme = selectedTheme
         var kind = continuationSession?.practiceKind
         if let practice {
@@ -363,6 +444,7 @@ import TideEnglishCore
             return
         }
         releaseBackgroundWork()
+        conversationRepair.reset()
         let client = makeAPI(.voice, configuration: profile?.configuration ?? voiceConfiguration, hosted: conversationProvider == .hosted)
         api = client
         if conversationProvider == .hosted {
@@ -447,6 +529,7 @@ import TideEnglishCore
         guard !isRunning, conversationProvider != provider,
               provider != .hosted || ManagedAccountConfiguration.load() != nil || isPreview else { return }
         clearContinuation()
+        conversationRepair.reset()
         if provider == .hosted { clearPendingPractice() }
         conversationProvider = provider
         if !isPreview { UserDefaults.standard.set(provider.rawValue, forKey: "tideenglish.conversation-provider") }
@@ -483,7 +566,10 @@ import TideEnglishCore
         modelCatalog = changed
         if (try? previous.resolve(.vocabulary)) != (try? changed.resolve(.vocabulary)) { resetVocabularyRoute() }
         if (try? previous.resolve(.default)) != (try? changed.resolve(.default)) { resetDefaultRoute() }
-        if (try? previous.resolve(.voice)) != (try? changed.resolve(.voice)) { clearPersonalKeyFailure() }
+        if (try? previous.resolve(.voice)) != (try? changed.resolve(.voice)) {
+            clearPersonalKeyFailure()
+            conversationRepair.reset()
+        }
     }
 
     private func resetVocabularyRoute() {
@@ -721,6 +807,7 @@ import TideEnglishCore
         guard !isRunning, id != language.id, LanguageRegistry.module(for: id) != nil else { return }
         clearPendingPractice()
         clearContinuation()
+        conversationRepair.reset()
         correctionGeneration = UUID()
         cancelReset(); languageGeneration = UUID()
         connectionTask?.cancel(); closeTask?.cancel(); durationTask?.cancel()
@@ -817,7 +904,9 @@ import TideEnglishCore
     func end(reason: String = "Ended by you") {
         guard state == .active || state == .connecting else { return }
         let wasConnecting = state == .connecting
+        deferUnresolvedRepairAssessment()
         state = .closing; isMuted = true
+        conversationRepair.reset()
         connectionTask?.cancel(); assessmentTask?.cancel()
         delegationTasks.values.forEach { $0.cancel() }; delegationTasks.removeAll()
         durationTask?.cancel(); working = false
@@ -853,6 +942,8 @@ import TideEnglishCore
     }
     private func finish(final: Bool) {
         guard isRunning else { return }
+        deferUnresolvedRepairAssessment()
+        conversationRepair.reset()
         if UIApplication.shared.applicationState == .background { beginBackgroundWork() }
         closeTask?.cancel(); durationTask?.cancel(); connectionTask?.cancel()
         fallbackTask?.cancel(); fallbackPromptTask?.cancel()
@@ -895,6 +986,12 @@ import TideEnglishCore
         }
     }
     private func saveWithFinalAssessment() {
+        if let session, let passage = session.passages.last(where: { $0.speaker == .user }),
+           assessmentWasDeferred(session, passage: passage) {
+            do { try store.finishFinalAssessment(session) }
+            catch { self.error = "Tide couldn’t save your progress. Please try again." }
+            return
+        }
         let client = api
         if let session, client.conversationProvider == .personalKey,
            let identity = try? ProviderConsent.identity(for: client.configuration), client.canProcessAI() {
@@ -964,13 +1061,19 @@ import TideEnglishCore
             }
             append("instructions", TeachingPolicy.greeting(language: language, theme: selectedTheme, continuing: startingWithHistory))
             startDurationChecks(); save()
+        case "session.transcript.completed":
+            if state == .active, let turnID = event["turn_id"] as? String { conversationRepair.complete(turnID: turnID) }
+        case "session.transcript.invalidated":
+            if let turnID = event["turn_id"] as? String { conversationRepair.invalidate(turnID: turnID) }
         case "session.input_transcript.delta", "session.output_transcript.delta":
             guard state == .active || state == .closing, let delta = event["delta"] as? String,
                   let start = event["start_ms"] as? Int, let end = event["end_ms"] as? Int, start >= 0, end >= start else { return }
             let speaker: Speaker = type == "session.input_transcript.delta" ? .user : .assistant
             let fragment = Fragment(id: event["event_id"] as? String ?? UUID().uuidString, speaker: speaker, text: delta,
-                                    startMS: start, endMS: end, meaningVisible: store.preferences.meaningVisible)
+                                    startMS: start, endMS: end, meaningVisible: store.preferences.meaningVisible,
+                                    conversationTurnID: event["turn_id"] as? String)
             session?.append(fragment); scheduleSave()
+            if state == .active { conversationRepair.reconcile() }
             if !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if speaker == .user { activity.learnerEngaged(now: activityNow); inactivitySeconds = nil }
                 else { activity.assistantActive(now: activityNow) }
@@ -1025,7 +1128,10 @@ import TideEnglishCore
                 }
                 self.inactivitySeconds = nil
                 switch self.activity.tick(now: self.activityNow, muted: self.isMuted, busy: self.working || !self.delegationTasks.isEmpty || self.transport.hasPendingInput) {
-                case .checkIn: self.append("instructions", TeachingPolicy.checkIn(language: self.language))
+                case .checkIn:
+                    if !self.conversationRepair.suppressCheckIn {
+                        self.append("instructions", TeachingPolicy.checkIn(language: self.language))
+                    }
                 case .warning(let seconds): self.inactivitySeconds = seconds
                 case .end:
                     self.notice = "Tide ended this quiet session to avoid running up usage."; self.end(reason: "Inactivity"); return
@@ -1049,6 +1155,7 @@ import TideEnglishCore
         guard !isRunning else { return }
         cancelReset(); meanings.reset(); saveTask?.cancel(); saveTask = nil
         captionCache.removeAll()
+        conversationRepair.reset()
         clearContinuation()
         languageGeneration = UUID()
         session = nil; selectedTheme = nil; pendingTopic = nil
@@ -1067,6 +1174,7 @@ import TideEnglishCore
         }
     }
     @discardableResult private func enqueueFinalAssessment(_ session: SessionRecord, client: APIClient, identity: String?) -> Bool {
+        if let passage = session.passages.last(where: { $0.speaker == .user }), assessmentWasDeferred(session, passage: passage) { return false }
         let submitted = finalAssessments.submit(session, assess: { snapshot, passage in
             try await Self.assess(api: client, snapshot: snapshot, passage: passage)
         }, onResult: { [weak self] result in
@@ -1237,6 +1345,72 @@ import TideEnglishCore
             error = hostedAccessFailure?.localizedDescription
         }
     }
+    private var repairPreviewScenario: String? {
+        guard isPreview, api.practiceMode == .fixture else { return nil }
+        let prefix = "--preview-conversation-repair="
+        return ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }).map { String($0.dropFirst(prefix.count)) }
+    }
+
+    func prepareConversationRepairPreview(startDelayedScenario: Bool = false) {
+        guard let scenario = repairPreviewScenario, scenario != "late" || startDelayedScenario else { return }
+        store.selectLanguage("es")
+        store.updatePreferences { $0.meaningVisible = false; $0.meaningLanguage = "English" }
+        acceptAIConsent(for: .voice)
+        let record = SessionRecord(languageID: "es", title: "Coffee order")
+        session = record
+        store.save(record)
+        state = .active
+        func deliver(_ turn: String, _ speaker: Speaker, _ text: String, at start: Int) {
+            handle(["type": speaker == .user ? "session.input_transcript.delta" : "session.output_transcript.delta",
+                    "delta": text, "turn_id": turn, "event_id": turn + "-fragment", "start_ms": start, "end_ms": start + 100])
+            handle(["type": "session.transcript.completed", "turn_id": turn])
+            handle(["type": "session.transcript.completed", "turn_id": turn])
+        }
+        deliver("preview-greeting", .assistant, "¿Qué te gusta beber?", at: 0)
+        if scenario == "device" { return }
+        deliver("preview-original", .user, "Yo gusto café.", at: 200)
+        deliver("preview-correction", .assistant, "Di «Me gusta el café». ¿Quieres decirlo tú?", at: 400)
+        if scenario == "rapid" {
+            deliver("preview-repeat", .user, "A mí me gusta el café.", at: 600)
+            deliver("preview-feedback", .assistant, "¡Correcto! ¿Lo tomas por la mañana?", at: 800)
+        } else if scenario == "topic" {
+            deliver("preview-repeat", .user, "¿Podemos hablar de música?", at: 600)
+            deliver("preview-feedback", .assistant, "Claro, ¿qué música te gusta?", at: 800)
+        } else if scenario == "retry" {
+            deliver("preview-repeat", .user, "Yo gusto de café.", at: 600)
+            deliver("preview-hint", .assistant, "Prueba una vez más con «me gusta».", at: 800)
+            deliver("preview-final-repeat", .user, "Yo gusto mucho café.", at: 1000)
+            deliver("preview-feedback", .assistant, "Sigamos hablando del café.", at: 1200)
+        }
+    }
+
+    private func repairPreviewReply(_ query: ConversationRepairController.Query, scenario: String) async throws -> APIResult {
+        let data: Data
+        switch query {
+        case .correction(let request):
+            if scenario == "late" {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 7) { continuation.resume() }
+                }
+            } else {
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            let result = request.original == "Yo gusto café."
+                ? RepairCorrectionResult(kind: .correction, originalQuote: "Yo gusto café", correctedQuote: "Me gusta el café",
+                                         corrected: "Me gusta el café.", explanation: "Use the indirect object with gustar.")
+                : RepairCorrectionResult(kind: .none)
+            data = try JSONEncoder().encode(result)
+        case .attempt:
+            let judgment: RepairJudgmentResult = switch scenario {
+            case "retry": .init(outcome: .needsRetry, feedback: "Use me gusta.")
+            case "topic": .init(outcome: .newTopic, feedback: "")
+            default: .init(outcome: .accepted, feedback: "That keeps the same meaning.")
+            }
+            data = try JSONEncoder().encode(judgment)
+        }
+        return APIResult(text: String(decoding: data, as: UTF8.self), sources: [], usage: .init())
+    }
+
     func preparePracticePreview() {
         let args = ProcessInfo.processInfo.arguments
         guard isPreview, args.contains("--preview-practice") else { return }
@@ -1316,10 +1490,12 @@ import TideEnglishCore
             do {
                 try await Task.sleep(for: .seconds(3))
                 guard let self, let snapshot = self.session, let p = snapshot.passages.last(where: { $0.speaker == .user }), p.text.count >= 3,
-                      p.revisionKey != self.lastAssessmentKey, self.state == .active else { return }
+                      p.revisionKey != self.lastAssessmentKey, self.state == .active,
+                      !self.conversationRepair.suppressCheckIn, !self.assessmentWasDeferred(snapshot, passage: p) else { return }
                 let result = try await Self.assess(api: self.api, snapshot: snapshot, passage: p)
                 guard !Task.isCancelled, self.state == .active, self.session?.id == snapshot.id, self.userPassage?.revisionKey == p.revisionKey,
-                      let current = self.session else { return }
+                      let current = self.session, !self.conversationRepair.suppressCheckIn,
+                      !self.assessmentWasDeferred(current, passage: p) else { return }
                 guard let validated = LearningEngine.validate(result.assessment, session: current) else { return }
                 self.session?.assessments.removeAll { $0.passageID == p.id }; self.session?.assessments.append(validated)
                 self.lastAssessmentKey = p.revisionKey
@@ -1337,7 +1513,7 @@ import TideEnglishCore
         }
     }
     private func checkLanguage() {
-        guard TeachingPolicy.supportsSpeechLanguageDetection(language: language),
+        guard !conversationRepair.suppressCheckIn, TeachingPolicy.supportsSpeechLanguageDetection(language: language),
               let p = assistantPassage, p.text.count > 70, p.id != lastLanguageCheck else { return }
         let recognizer = NLLanguageRecognizer(); recognizer.processString(p.text)
         if let detected = recognizer.languageHypotheses(withMaximum: 2).max(by: { $0.value < $1.value }),
@@ -1376,6 +1552,9 @@ import TideEnglishCore
         }
     }
     @discardableResult func sendTyped(_ text: String) async -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if repairPreviewScenario == "device" { return await sendTurnBased(text, typed: true) }
+        #endif
         if transport.isTurnBased { return await sendTurnBased(text, typed: true) }
         typedReplyError = nil
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1386,14 +1565,16 @@ import TideEnglishCore
         }
         let sessionID = draft.id
         let offset = draft.nextTypedVoiceOffsetMS
-        let fragment = Fragment(speaker: .user, text: String(clean.prefix(2000)), startMS: offset, endMS: offset + 1,
-                                meaningVisible: store.preferences.meaningVisible, typed: true)
+        let turnID = UUID().uuidString
+        let fragment = Fragment(speaker: .user, text: String(clean.unicodeScalars.prefix(2000)), startMS: offset, endMS: offset + 1,
+                                meaningVisible: store.preferences.meaningVisible, typed: true, conversationTurnID: turnID)
         draft.append(fragment)
         activity.learnerEngaged(now: activityNow); inactivitySeconds = nil
         working = true
         defer { if session?.id == sessionID { working = false } }
         do {
-            let result = try await typedReplyResponse(instructions: TeachingPolicy.typedReply(language: language), input: TeachingPolicy.context(draft))
+            let instructions = [TeachingPolicy.typedReply(language: language), conversationRepair.replyGuidance].compactMap { $0 }.joined(separator: "\n")
+            let result = try await typedReplyResponse(instructions: instructions, input: TeachingPolicy.context(draft))
             guard session?.id == sessionID, state == .active else {
                 typedReplyError = "This conversation has ended. Your reply has not been sent."
                 return false
@@ -1405,6 +1586,7 @@ import TideEnglishCore
                 return false
             }
             session?.append(fragment)
+            conversationRepair.complete(turnID: turnID)
             if api.practiceMode == .fixture {
                 session?.append(Fragment(speaker: .assistant, text: result.text, startMS: offset + 2, endMS: offset + 3))
             }
@@ -1434,17 +1616,18 @@ import TideEnglishCore
     }
     @discardableResult private func sendTurnBased(_ text: String, typed: Bool) async -> Bool {
         typedReplyError = nil
-        let clean = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
+        let clean = String(text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(2000))
         guard state == .active, !working, !clean.isEmpty, var current = session else {
             typedReplyError = "Start a conversation before sending your reply."
             if !working { transport.resumeInput() }; return false
         }
         fallbackPromptTask?.cancel()
         if retryTurn?.sessionID != current.id || retryTurn?.text != clean || retryTurn?.typed != typed {
-            let offset = fallbackOffset(current)
+            let offset = fallbackOffset(current), turnID = UUID().uuidString
             current.append(Fragment(speaker: .user, text: clean, startMS: offset, endMS: offset + 1,
-                                    meaningVisible: store.preferences.meaningVisible, typed: typed))
+                                    meaningVisible: store.preferences.meaningVisible, typed: typed, conversationTurnID: turnID))
             session = current; save()
+            conversationRepair.complete(turnID: turnID)
         }
         retryTurn = (current.id, clean, typed)
         activity.learnerEngaged(now: activityNow); inactivitySeconds = nil
@@ -1453,34 +1636,40 @@ import TideEnglishCore
         return accepted
     }
     @discardableResult private func performFallbackResponse() async -> Bool {
-        guard state == .active, !working, hasAIConsent, let snapshot = session else { return false }
+        guard state == .active, !working, hasAIConsent, let sessionID = session?.id else { return false }
         let generation = languageGeneration, client = api
         let prompts = fallbackPrompts.snapshot()
         var completed = false
         working = true; transport.suspendInput()
         defer {
-            if session?.id == snapshot.id, state == .active {
+            if session?.id == sessionID, state == .active {
                 working = false
                 if completed && fallbackPrompts.needsResponse { queueFallbackPrompt() }
                 else { transport.resumeInput() }
             }
         }
+        var guidance: String?
+        if let userPassage, session?.passages.last?.id == userPassage.id {
+            guidance = await conversationRepair.guidanceForReply(to: userPassage.id)
+        }
+        guard !Task.isCancelled, state == .active, let snapshot = session, snapshot.id == sessionID,
+              client === api, client.canProcessAI() else { return false }
         let instructions = TeachingPolicy.voice(language: language, learner: store.learner, theme: selectedTheme,
                                                 interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
             + "\nThis is a turn-based text conversation read by the app. Return only a short speakable reply, at most 80 words. Never emit protocol events or request client delegation. If you lack sources for current facts, say so.\n"
             + conversationPace.instruction + "\n"
-            + prompts.text
+            + prompts.text + "\n" + (guidance ?? "")
         do {
             let input = snapshot.passages.isEmpty ? "Begin the conversation with the requested greeting." : TeachingPolicy.context(snapshot)
-            let result = try await client.respond(instructions: instructions, input: input,
-                                               search: voiceSupportsSearch && snapshot.searchCalls < 3, purpose: "conversation")
+            let result = try await turnBasedReply(client: client, instructions: instructions, input: input,
+                                                   search: voiceSupportsSearch && snapshot.searchCalls < 3)
             try Task.checkCancellation()
             guard session?.id == snapshot.id, state == .active, generation == languageGeneration,
                   client === api, client.canProcessAI() else { return false }
             addUsage(result.usage)
-            let offset = fallbackOffset(session ?? snapshot)
+            let offset = fallbackOffset(session ?? snapshot), turnID = UUID().uuidString
             session?.append(Fragment(speaker: .assistant, text: result.text, startMS: offset, endMS: offset + 1,
-                                     meaningVisible: store.preferences.meaningVisible))
+                                     meaningVisible: store.preferences.meaningVisible, conversationTurnID: turnID))
             if !result.sources.isEmpty {
                 session?.topics.append(TopicBrief(languageID: language.id, query: userPassage?.text ?? "Conversation sources",
                                                  text: result.text, sources: result.sources))
@@ -1489,8 +1678,9 @@ import TideEnglishCore
             if notice == fallbackFailureNotice { notice = transport.notice }
             fallbackFailureNotice = nil; completed = true
             activity.assistantActive(now: activityNow)
-            save(); scheduleTranslation(); scheduleAssessment(); checkLanguage()
+            save(); scheduleTranslation(); scheduleAssessment()
             transport.speak(result.text, locale: language.locale)
+            conversationRepair.complete(turnID: turnID)
             return true
         } catch is CancellationError { return false }
         catch {
@@ -1502,6 +1692,22 @@ import TideEnglishCore
             return false
         }
     }
+    private func turnBasedReply(client: APIClient, instructions: String, input: String, search: Bool) async throws -> APIResult {
+        #if DEBUG && targetEnvironment(simulator)
+        if repairPreviewScenario == "device" {
+            let text: String
+            if input.contains("A mí me gusta el café.") {
+                guard instructions.contains("rephrased the corrected idea successfully") else { throw ChatCompletion.Failure.malformed }
+                text = "¡Correcto! ¿Lo tomas por la mañana?"
+            } else {
+                text = "Di «Me gusta el café». ¿Quieres decirlo tú?"
+            }
+            return APIResult(text: text, sources: [], usage: .init())
+        }
+        #endif
+        return try await client.respond(instructions: instructions, input: input, search: search, purpose: "conversation")
+    }
+
     private func fallbackOffset(_ record: SessionRecord) -> Int {
         let elapsed = max(0, Date().timeIntervalSince(record.startedAt) * 1000)
         let previous = min(record.fragments.map(\.endMS).max() ?? 0, Int.max - 2400)

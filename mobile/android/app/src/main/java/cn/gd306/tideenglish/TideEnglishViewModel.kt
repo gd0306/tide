@@ -224,7 +224,10 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         override suspend fun respond(instructions: String, input: String, schema: JsonObject?,
                                      search: Boolean, purpose: HelperPurpose?): APIResult {
             val route = requireActiveVoiceRoute()
-            return api.respond(route.configuration, instructions, input, schema, search) { isCurrent(route) }
+            val passageID = session?.passages?.lastOrNull { it.speaker == Speaker.user }?.id
+            val guidance = passageID?.let { repair.guidanceForReply(it) }
+            if (!isCurrent(route)) throw CancellationException("Voice route changed.")
+            return api.respond(route.configuration, repairReplyInstructions(instructions, guidance), input, schema, search) { isCurrent(route) }
         }
     })
     private val nativeVoice = NativeProviderVoiceTransport(application, viewModelScope, { requireActiveVoiceRoute().configuration },
@@ -338,6 +341,131 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     fun noteTypingActivity() { if (state == "active" && voiceSession) { activity.typing(activityNow()); inactivitySeconds = null } }
     private var generation = 0
 
+    internal var repairPresentation by mutableStateOf(RepairPresentation()); private set
+    private var skippedRepair = false
+    private var deferredRepairAssessment: Triple<String, String, String>? = null
+    private var repairFixture: (suspend (RepairModelRequest) -> APIResult)? = null
+    private val repair = ConversationRepairController(viewModelScope, ::currentRepairConversation, ::requestRepair, ::saveActiveRepair,
+        onUsage = { id, usage -> if (state == "active" && session?.id == id) updateSession { addUsage(it, usage) } },
+        deferAssessment = { sessionID, passageID, revisionKey ->
+            deferredRepairAssessment = Triple(sessionID, passageID, revisionKey)
+            if (session?.id == sessionID) updateSession { record ->
+                record.assessments.removeAll { it.passageID == passageID && it.revisionKey == revisionKey }
+            }
+        },
+        onChange = { next ->
+            val previous = repairPresentation.guidance
+            repairPresentation = next
+            if (next.pausesCheckIn) assessmentJob?.cancel()
+            else if (state == "active" && inForeground) scheduleAssessment()
+            if (previous != next.guidance && inForeground && state == "active" && voiceSession &&
+                (alternativeVoice == null || (alternativeVoice == "native" && nativeVoice.canUpdateInstructions))) {
+                command("instructions", next.guidance ?: "The app's previous rephrasing exercise is complete. Continue the current conversation.")
+            }
+        })
+
+    private fun currentRepairConversation(): RepairConversationContext? {
+        val record = session?.takeIf { state == "active" && inForeground && it.practiceKind != "correction" } ?: return null
+        if (record.id in hostedSessionIDs) {
+            if (!hasHostedConsent || !hostedBindings.canAssess(record.id)) return null
+            val owner = hostedBindings.owner(record.id) ?: return null
+            return RepairConversationContext(record, "hosted:$owner:${record.id}:$generation",
+                language.name, archive.preferences.meaningLanguage, selectedTheme?.title ?: record.title)
+        }
+        if (offlinePracticeFixture != null && repairFixture == null) return null
+        val route = activeVoiceRoute?.takeIf(::isCurrent) ?: return null
+        val identity = route.profile.identity()
+        return RepairConversationContext(record, "${identity.profileID}:${identity.recipient}:${route.revision}:${route.credentialRevision}:$generation",
+            language.name, archive.preferences.meaningLanguage, selectedTheme?.title ?: record.title)
+    }
+
+    private suspend fun requestRepair(input: RepairModelRequest): APIResult {
+        val captured = currentRepairConversation()?.session?.id ?: throw CancellationException("Repair conversation changed.")
+        if (captured in hostedSessionIDs) {
+            if (!hasHostedConsent) throw CancellationException("Hosted permission changed.")
+            return hostedBindings.respond(captured, HelperPurpose.ASSESSMENT, "repair:" + UUID.randomUUID(),
+                input.instructions, input.input, input.schema)
+        }
+        val route = requireActiveVoiceRoute()
+        return usingRoute(route) {
+            repairFixture?.invoke(input) ?: api.respond(route.configuration, input.instructions, input.input, input.schema) {
+                isCurrent(route) && inForeground && state == "active" && session?.id == captured
+            }
+        }
+    }
+
+    private fun saveActiveRepair(expectedSessionID: String, correction: SavedCorrection): Boolean {
+        val record = currentRepairConversation()?.session?.takeIf { it.id == expectedSessionID } ?: return false
+        val updated = clone(record)
+        correction.markAssistedAttempts(updated)
+        val sessions = (archive.sessions.filterNot { it.id == record.id } + clone(updated)).toMutableList()
+        return try {
+            var saved = false
+            val revised = archive.copy(sessions = sessions).editPractice { saved = it.saveCorrection(correction, sessions) }
+            if (!saved) return false
+            session = updated
+            archive = revised
+            persist()
+            true
+        } catch (_: ArchiveError) {
+            presentError(localizedContext().getString(R.string.error_save_progress_failed))
+            false
+        }
+    }
+
+    private fun repairReplyInstructions(base: String, judgedGuidance: String? = repairPresentation.guidance): String {
+        val guidance = if (skippedRepair) {
+            skippedRepair = false
+            "The learner chose to skip the last rephrasing exercise. Continue the same topic without asking for that exercise again."
+        } else judgedGuidance
+        return if (guidance == null) base else "$base\n$guidance"
+    }
+
+    internal fun skipRepair() {
+        if (!repair.skip()) return
+        activity.learnerEngaged(activityNow())
+        inactivitySeconds = null
+        if (voiceSession && (alternativeVoice == null || (alternativeVoice == "native" && nativeVoice.canUpdateInstructions))) {
+            command("instructions", "The learner chose to skip the rephrasing exercise. Continue the same topic after their next input.")
+        } else skippedRepair = true
+    }
+
+    private fun deferAssessmentOfUnresolvedRepair() {
+        val record = session ?: return
+        val correction = repairPresentation.correction ?: return
+        val lastLearner = record.passages.lastOrNull { it.speaker == Speaker.user }
+        if (lastLearner != null && lastLearner.id != correction.sourcePassageID &&
+            correction.attempts.orEmpty().none { it.passageID == lastLearner.id }) {
+            deferredRepairAssessment = Triple(record.id, lastLearner.id, lastLearner.revisionKey)
+            finalAssessmentTickets = finalAssessmentTickets.filterNot { it.sessionID == record.id }
+            persist()
+        }
+    }
+
+    private fun assessmentWasDeferred(record: SessionRecord, passage: Passage): Boolean =
+        deferredRepairAssessment == Triple(record.id, passage.id, passage.revisionKey)
+
+    private fun resetRepair() {
+        skippedRepair = false
+        repairPresentation = RepairPresentation()
+        repair.reset()
+    }
+
+    internal fun installOfflineRepairFixture(respond: suspend (RepairModelRequest) -> APIResult) {
+        check(BuildConfig.PRACTICE_FIXTURES_ALLOWED && getApplication<Application>().packageName.endsWith(".uitest"))
+        repairFixture = respond
+    }
+
+    internal fun emitOfflineRepairTurn(turnID: String, speaker: Speaker, text: String, offset: Int, completed: Boolean) {
+        check(repairFixture != null && offlinePracticeFixture != null)
+        handle(buildJsonObject {
+            put("type", if (speaker == Speaker.user) "session.input_transcript.delta" else "session.output_transcript.delta")
+            put("turn_id", turnID); put("delta", text); put("event_id", UUID.randomUUID().toString())
+            put("start_ms", offset); put("end_ms", offset + 1)
+        })
+        if (completed) handle(finalizedTranscript(turnID))
+    }
+
     init {
         guests?.let { controller -> viewModelScope.launch { controller.state.collect { guestState = it } } }
         openHistory()
@@ -373,7 +501,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         meanings.onChange = { meaning = meanings.text; translating = meanings.isLoading; meaningFailed = meanings.error != null; meaningLimitReached = meanings.error is MeaningInputLimitException }
         meanings.onResult = { request, result ->
             if (session?.id == request.sessionID) updateSession {
-                it.translations[request.cacheKey] = result.text
+                request.storeTranslation(it.translations, result.text)
                 addUsage(it, APIUsage(result.inputTokens, result.outputTokens))
             }
         }
@@ -428,16 +556,23 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         check(storageReady)
         writes.persistAndWait(persistenceSnapshot())
     }
-    private fun save(s: SessionRecord) {
-        if (offlinePracticeFixture == null)
-            finalAssessmentTickets = ConversationProviderPolicy.enqueueRecovery(s, finalAssessmentTickets, hostedSessionIDs,
+    private fun save(s: SessionRecord, transcriptChanged: Boolean = false) {
+        if (offlinePracticeFixture == null) {
+            val deferred = deferredRepairAssessment?.first == s.id &&
+                s.passages.lastOrNull { it.speaker == Speaker.user }?.let { assessmentWasDeferred(s, it) } == true
+            finalAssessmentTickets = if (deferred) finalAssessmentTickets.filterNot { it.sessionID == s.id }
+            else ConversationProviderPolicy.enqueueRecovery(s, finalAssessmentTickets, hostedSessionIDs,
                 activeVoiceRoute?.takeIf { session?.id == s.id }?.profile?.identity())
-        archive = archive.copy(sessions = (archive.sessions.filterNot { it.id == s.id } + clone(s)).toMutableList())
+        }
+        val sessions = (archive.sessions.filterNot { it.id == s.id } + clone(s)).toMutableList()
+        archive = if (transcriptChanged && archive.practice?.corrections?.any { it.sourceSessionID == s.id } == true)
+            archive.withPracticeSources(sessions) else archive.copy(sessions = sessions)
         persist()
     }
-    private fun updateSession(change: (SessionRecord) -> Unit) {
+    private fun updateSession(transcriptChanged: Boolean = false, change: (SessionRecord) -> Unit) {
         val current = session ?: return
-        val next = clone(current); change(next); session = next; save(next)
+        val next = clone(current); change(next); session = next; save(next, transcriptChanged)
+        if (transcriptChanged) repair.transcriptChanged()
     }
     private fun resolveMessage(e: Throwable, @StringRes fallback: Int): String {
         val app = localizedContext()
@@ -472,11 +607,32 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private fun localizeAuthored(message: String): String = ProviderVoiceMessages.localize(message,
         getApplication<Application>().getSharedPreferences("tide.presentation.v1", android.content.Context.MODE_PRIVATE)
             .getString("language", "ENGLISH") == "CHINESE")
-    internal fun consentTarget(purpose: ModelPurpose): ModelConsentTarget? {
+    private val hostedConsent: HostedModelConsent? get() = hostedConfiguration?.let { HostedModelConsent(it.origin.toString()) }
+    internal val hasHostedConsent: Boolean get() = hostedConsent?.isAccepted(acceptedRecipients) == true
+
+    internal fun consentTarget(purpose: ModelPurpose,
+        hosted: Boolean = purpose == ModelPurpose.VOICE && conversationProvider == ConversationProvider.HOSTED_MINUTES): ModelConsentTarget? {
+        if (hosted) {
+            val target = hostedConsent ?: return null
+            val profile = modelRouting.resolve(purpose) ?: SavedModelProfile("hosted", ProviderConfiguration())
+            return ModelConsentTarget(purpose, profile, null, target)
+        }
         val config = allowedConfiguration(purpose) ?: return null
         val profile = modelRouting.resolve(purpose)?.copy(configuration = config) ?: return null
         return ModelConsentTarget(purpose, profile, if (purpose == ModelPurpose.VOICE) profile.nativeVoiceRecipient(modelPolicy) else null)
     }
+
+    private fun usesHostedAction(action: CloudAction): Boolean = when (action) {
+        CloudAction.StartVoice, CloudAction.StartPractice -> conversationProvider == ConversationProvider.HOSTED_MINUTES
+        is CloudAction.RequestCorrection -> false
+        else -> session?.id in hostedSessionIDs
+    }
+
+    internal fun consentTargetForAction(action: CloudAction): ModelConsentTarget? =
+        consentTarget(action.modelPurpose, hosted = usesHostedAction(action))
+
+    internal fun hasActionConsent(action: CloudAction): Boolean =
+        consentTargetForAction(action)?.keys?.let(acceptedRecipients::containsAll) == true
 
     internal fun hasScopedConsent(purpose: ModelPurpose = ModelPurpose.DEFAULT): Boolean =
         consentTarget(purpose)?.keys?.let(acceptedRecipients::containsAll) == true
@@ -509,7 +665,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         (purpose == ModelPurpose.VOICE && conversationProvider == ConversationProvider.HOSTED_MINUTES)): Boolean {
         val app = localizedContext()
         if (!storageReady) { presentError(app.getString(R.string.error_resolve_local_history_first)); return false }
-        if (hosted && archive.preferences.aiConsentVersion == AI_CONSENT_VERSION) return true
+        if (hosted && hasHostedConsent) return true
         if (hosted) { presentError(app.getString(R.string.error_accept_ai_consent)); return false }
         val configuration = allowedConfiguration(purpose)
         if (configuration == null) { presentError(app.getString(R.string.model_route_unavailable), true); return false }
@@ -521,14 +677,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         }
         return true
     }
-    internal fun hasHostedActionConsent(action: CloudAction): Boolean {
-        val hosted = when (action) {
-            CloudAction.StartVoice, CloudAction.StartPractice -> conversationProvider == ConversationProvider.HOSTED_MINUTES
-            is CloudAction.RequestCorrection -> false
-            else -> session?.id in hostedSessionIDs
-        }
-        return hosted && archive.preferences.aiConsentVersion == AI_CONSENT_VERSION
-    }
+    internal fun hasHostedActionConsent(action: CloudAction): Boolean = usesHostedAction(action) && hasHostedConsent
 
     internal fun showModelRouteProblem(purpose: ModelPurpose) { cloudReady(purpose, hosted = false) }
     /** Called by the minutes/account UI after an explicit provider choice. No failure changes it. */
@@ -569,6 +718,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun refreshHostedReadiness() {
         if (selectedAccount.busy || !storageReady) return
+        if (!hasHostedConsent) { readiness.selectAccount(null, false); return }
         accessJob?.cancel()
         accessJob = viewModelScope.launch {
             try {
@@ -584,7 +734,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                     readiness.selectAccount(member.accountID, false)
                     readiness.refresh()
                 } else {
-                    if (archive.preferences.aiConsentVersion != 1 || conversationProvider != ConversationProvider.HOSTED_MINUTES) {
+                    if (!hasHostedConsent || conversationProvider != ConversationProvider.HOSTED_MINUTES) {
                         readiness.selectAccount(null, false); return@launch
                     }
                     guests?.acquire()
@@ -691,7 +841,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (localID != null && localID in hostedSessionIDs) {
-            if (archive.preferences.aiConsentVersion != 1) throw HostedFailure.Unavailable
+            if (!hasHostedConsent) throw HostedFailure.Unavailable
             return hostedBindings.respond(localID, purpose, logicalID, instructions, input, schema, search, onText)
         }
         val modelPurpose = purpose.modelPurpose()
@@ -884,6 +1034,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             routeJobs.remove(purpose)?.toList()?.forEach(Job::cancel)
         }
         if (ModelPurpose.VOICE in changed) {
+            resetRepair()
             if (!waitingForPracticeKey) cancelPractice()
             providerIssue = null
         }
@@ -936,7 +1087,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     internal fun acceptModelConsent(target: ModelConsentTarget): Boolean {
-        if (consentTarget(target.purpose) != target || !saveConsent(acceptedRecipients + target.keys)) return false
+        if (consentTarget(target.purpose, hosted = target.hosted != null) != target || !saveConsent(acceptedRecipients + target.keys)) return false
         archive = archive.copy(preferences = archive.preferences.copy(aiConsentVersion = AI_CONSENT_VERSION))
         persist()
         if (hasScopedConsent(ModelPurpose.VOCABULARY)) scheduleTranslation()
@@ -952,9 +1103,10 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         if (!saveConsent(if (target == null) emptySet() else acceptedRecipients - target.keys)) return false
         archive = archive.copy(preferences = archive.preferences.copy(aiConsentVersion =
             AI_CONSENT_VERSION.takeIf { acceptedRecipients.isNotEmpty() }))
-        if (isRunning && (target == null || (session?.id !in hostedSessionIDs && ModelPurpose.VOICE in affected))) end()
+        if (isRunning && (target == null || (target.hosted != null && session?.id in hostedSessionIDs) ||
+            (target.hosted == null && session?.id !in hostedSessionIDs && ModelPurpose.VOICE in affected))) end()
         invalidateModelRoutes(affected)
-        if (target == null) {
+        if (target == null || target.hosted != null) {
             generation++
             actionJob?.cancel(); working = false
             finalAssessments.cancelAll(); hostedBindings.disableHelpers()
@@ -994,6 +1146,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private var startingWithHistory = false
     fun chooseTheme(theme: ConversationTheme?) {
         if (!isRunning && session != null) resetConversation()
+        if (state == "active" && selectedTheme?.id != theme?.id) skipRepair()
         selectedTheme = theme
         if (theme?.id != "current") topicResult = null
         if (state == "active" || state == "connecting") {
@@ -1223,6 +1376,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             selectedTheme?.id == session?.themeID && selectedTheme?.id != "current") selectedTheme = null
         dismissCorrection()
         cancelPractice()
+        resetRepair()
+        deferredRepairAssessment = null
         generation++; resetJob?.cancel(); assessmentJob?.cancel(); actionJob?.cancel(); clearLookup(); working = false; meanings.reset()
         dismissError(); notice = null; isMuted = false
         voiceSession = voice
@@ -1351,6 +1506,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         if (state !in listOf("active", "connecting")) return
         val connecting = state == "connecting"
         state = "closing"; isMuted = true
+        deferAssessmentOfUnresolvedRepair()
+        resetRepair()
         connectionJob?.cancel(); durationJob?.cancel(); assessmentJob?.cancel(); actionJob?.cancel(); clearLookup()
         delegations.values.toList().forEach { it.cancel() }; delegations.clear(); working = false
         updateSession { it.endReason = reason }
@@ -1361,6 +1518,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun background() {
         inForeground = false
+        deferAssessmentOfUnresolvedRepair()
+        resetRepair()
         dismissCorrection()
         cancelPractice()
         if (isRunning && alternativeVoice == "local") { end("App moved to background"); return }
@@ -1372,6 +1531,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     fun foreground() { inForeground = true }
     private fun finish(final: Boolean) {
         if (!isRunning) return
+        deferAssessmentOfUnresolvedRepair()
+        resetRepair()
         if (ConversationContinuationPolicy.reachedFreeBoundary(freeBoundaryOwnerID != null,
                 session?.endReason, session?.id?.let(hostedBindings::reachedDeadline) == true)) {
             updateSession { it.endReason = "Reserved conversation time ended" }
@@ -1424,6 +1585,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     }
     fun resetConversation() {
         if (isRunning) return
+        resetRepair()
         clearContinuation()
         generation++; resetJob?.cancel(); actionJob?.cancel(); clearLookup(); assessmentJob?.cancel(); languageCheckJob?.cancel(); meanings.reset()
         session = null; selectedTheme = null; topicResult = null; activeVoiceRoute = null
@@ -1473,12 +1635,31 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                 val end = event["end_ms"]?.jsonPrimitive?.intOrNull ?: return
                 if (start < 0 || end < start || text.length > 50000) return
                 val speaker = if (event["type"]?.jsonPrimitive?.content == "session.input_transcript.delta") Speaker.user else Speaker.assistant
-                updateSession { it.append(Fragment(id = event["event_id"]?.jsonPrimitive?.content ?: UUID.randomUUID().toString(), speaker = speaker, text = text, startMS = start, endMS = end, meaningVisible = archive.preferences.meaningVisible)) }
+                val turnID = transcriptTurnID(event, speaker)
+                val fragmentID = (event["event_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length in 1..4000 }
+                    ?: UUID.randomUUID().toString()
+                if (session?.fragments?.any { it.id == fragmentID } == true) return
+                updateSession(transcriptChanged = true) { it.append(Fragment(id = fragmentID, speaker = speaker, text = text,
+                    startMS = start, endMS = end, meaningVisible = archive.preferences.meaningVisible, conversationTurnID = turnID)) }
                 if (text.isNotBlank()) {
                     if (speaker == Speaker.user) { activity.learnerEngaged(activityNow()); inactivitySeconds = null }
                     else activity.assistantActive(activityNow())
                 }
-                if (speaker == Speaker.assistant) { scheduleTranslation(); if (state == "active") checkLanguage() } else scheduleAssessment()
+                if (speaker == Speaker.assistant) {
+                    scheduleTranslation()
+                    if (state == "active") checkLanguage()
+                } else scheduleAssessment()
+            }
+            "session.transcript.completed" ->
+                (event["turn_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length in 1..4000 }?.let(repair::finishTurn)
+            "session.input_transcript.done", "session.input_transcript.completed",
+            "session.output_transcript.done", "session.output_transcript.completed",
+            "conversation.item.input_audio_transcription.completed",
+            "response.audio_transcript.done", "response.output_audio_transcript.done" -> {
+                val speaker = if (event["type"]!!.jsonPrimitive.content.contains("input")) Speaker.user else Speaker.assistant
+                val turnID = transcriptTurnID(event, speaker)
+                if (turnID != null) repair.finishTurn(turnID)
+
             }
             "session.delegation.created" -> {
                 val d = event["delegation"] as? JsonObject ?: return
@@ -1500,6 +1681,15 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
     }
+    private fun transcriptTurnID(event: JsonObject, speaker: Speaker): String? {
+        fun stable(name: String) = (event[name] as? JsonPrimitive)?.takeIf { it.isString }
+            ?.contentOrNull?.takeIf { it.length in 1..3900 && it.none(Char::isISOControl) }
+        return stable("turn_id") ?: if (alternativeVoice == null) {
+            val identifier = if (speaker == Speaker.user) stable("item_id") else stable("response_id") ?: stable("item_id")
+            identifier?.let { "live:${speaker.name}:$it" }
+        } else null
+    }
+
     private fun startDurationChecks() {
         durationJob?.cancel()
         durationJob = viewModelScope.launch {
@@ -1513,7 +1703,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                     notice = localizedContext().getString(R.string.notice_time_limit_reached); end("Time limit"); break
                 }
                 inactivitySeconds = null
-                if (voiceSession) when (val next = activity.tick(activityNow(), isMuted, working || delegations.isNotEmpty() || (alternativeVoice == "local" && localVoice.hasPendingInput))) {
+                if (voiceSession) when (val next = activity.tick(activityNow(), isMuted, working || delegations.isNotEmpty() ||
+                    (alternativeVoice == "local" && localVoice.hasPendingInput), allowCheckIn = !repairPresentation.pausesCheckIn)) {
                     ConversationActivity.Action.CheckIn -> if (alternativeVoice != null) alternativeInstruction(TeachingPolicy.checkIn(language), true)
                         else command("instructions", TeachingPolicy.checkIn(language))
                     is ConversationActivity.Action.Warning -> inactivitySeconds = next.seconds
@@ -1623,7 +1814,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             try {
                 withTimeout(HostedConversationBindings.POST_END_MILLIS) {
                     val result = requestAssessment(snapshot, passage)
-                    if (archive.preferences.aiConsentVersion != 1) return@withTimeout
+                    if (!hasHostedConsent) return@withTimeout
                     result.applying(archive.sessions.firstOrNull { it.id == result.sessionID })?.let { updated ->
                         save(updated)
                         if (session?.id == updated.id) session = clone(updated)
@@ -1645,6 +1836,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             delay(3000)
             val snapshot = session?.let(::clone) ?: return@launch
             val passage = snapshot.passages.lastOrNull { it.speaker == Speaker.user && it.text.length >= 3 } ?: return@launch
+            if (repairPresentation.pausesCheckIn || assessmentWasDeferred(snapshot, passage)) return@launch
             if (snapshot.assessments.any { it.passageID == passage.id && it.revisionKey == passage.revisionKey }) return@launch
             try {
                 val result = requestAssessment(snapshot, passage)
@@ -1698,8 +1890,10 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (state == "active" && alternativeVoice != null) {
             val offset = session?.nextTypedVoiceOffsetMS ?: 0
-            updateSession { it.append(Fragment(speaker = Speaker.user, text = clean, startMS = offset, endMS = offset + 1,
-                meaningVisible = archive.preferences.meaningVisible, typed = true)) }
+            val turnID = "typed:" + UUID.randomUUID()
+            updateSession(transcriptChanged = true) { it.append(Fragment(speaker = Speaker.user, text = clean, startMS = offset, endMS = offset + 1,
+                meaningVisible = archive.preferences.meaningVisible, typed = true, conversationTurnID = turnID)) }
+            repair.finishTurn(turnID)
             activity.learnerEngaged(activityNow()); inactivitySeconds = null; working = true
             if (alternativeVoice == "local") localVoice.sendTypedText(clean) else nativeVoice.sendTypedText(clean)
             typedRepliesSent++; scheduleAssessment()
@@ -1714,13 +1908,15 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         val id = session!!.id; val token = generation
         val offset = if (voiceSession) session!!.nextTypedVoiceOffsetMS
             else ((nowSeconds() - session!!.startedAt) * 1000).toInt().coerceAtLeast(0)
-        val fragment = Fragment(speaker = Speaker.user, text = clean, startMS = offset, endMS = offset + 1, meaningVisible = archive.preferences.meaningVisible, typed = true)
+        val turnID = "typed:" + UUID.randomUUID()
+        val fragment = Fragment(speaker = Speaker.user, text = clean, startMS = offset, endMS = offset + 1,
+            meaningVisible = archive.preferences.meaningVisible, typed = true, conversationTurnID = turnID)
         val draft = clone(session!!).also { it.append(fragment) }
         if (voiceSession) { activity.learnerEngaged(activityNow()); inactivitySeconds = null }; working = true
         actionJob = viewModelScope.launch {
             try {
                 val instructions = if (voiceSession) TeachingPolicy.typedReply(language) else TeachingPolicy.voice(language, learner, selectedTheme, archive.preferences.interests, archive.preferences.meaningLanguage) + "\n" + TeachingPolicy.typedReply(language)
-                val result = teaching(id, HelperPurpose.TYPED_REPLY, UUID.randomUUID().toString(), instructions, helperContext(draft))
+                val result = teaching(id, HelperPurpose.TYPED_REPLY, UUID.randomUUID().toString(), repairReplyInstructions(instructions), helperContext(draft))
                 if (token != generation || session?.id != id || state != "active") return@launch
                 updateSession { addUsage(it, result.usage) }
                 if (voiceSession) {
@@ -1728,11 +1924,18 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                         typedReplyError = localizedContext().getString(R.string.error_send_message_failed)
                         return@launch
                     }
-                    updateSession { it.append(fragment) }
+                    updateSession(transcriptChanged = true) { it.append(fragment) }
+                    repair.finishTurn(turnID)
                 } else {
-                    updateSession { it.append(fragment) }
                     val end = ((nowSeconds() - session!!.startedAt) * 1000).toInt().coerceAtLeast(offset + 2)
-                    updateSession { it.append(Fragment(speaker = Speaker.assistant, text = result.text, startMS = end, endMS = end + 1)) }
+                    val replyTurn = "typed:" + UUID.randomUUID()
+                    updateSession(transcriptChanged = true) {
+                        it.append(fragment)
+                        it.append(Fragment(speaker = Speaker.assistant, text = result.text, startMS = end,
+                            endMS = end + 1, conversationTurnID = replyTurn))
+                    }
+                    repair.finishTurn(turnID)
+                    repair.finishTurn(replyTurn)
                     scheduleTranslation()
                 }
                 typedRepliesSent++

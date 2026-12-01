@@ -73,13 +73,26 @@ class ModelRoutingTest {
         assertTrue(accepted.containsAll(ModelConsentTarget(ModelPurpose.DEFAULT, first, null).keys))
     }
 
+    @Test fun privateModelConsentCannotAuthorizeHostedProcessingOrAnotherHostedOrigin() {
+        val model = SavedModelProfile("personal", voice)
+        val personalOnly = ModelConsentTarget(ModelPurpose.VOICE, model, null).keys
+        val hosted = HostedModelConsent("https://hosted.example/")
+        val other = HostedModelConsent("https://other.example/")
+        assertFalse(hosted.isAccepted(personalOnly))
+        val accepted = personalOnly + hosted.key
+        assertTrue(hosted.isAccepted(accepted))
+        assertFalse(other.isAccepted(accepted))
+        assertFalse(hosted.isAccepted(accepted - hosted.key))
+    }
+
     @Test fun captionCacheKeepsRecipientSpecificLiveResultsAndAnOfflineHistoryTranslation() {
         val record = SessionRecord(fragments = mutableListOf(Fragment(
             speaker = Speaker.assistant, text = "An example", startMS = 0, endMS = 1000)))
         val passage = record.passages.single()
         val voiceCaption = MeaningRequest(record.id, passage, record.languageID, "English", ProviderConsentScope.key(voice))
         val wordsCaption = MeaningRequest(record.id, passage, record.languageID, "English", ProviderConsentScope.key(vocabulary))
-        record.translations[voiceCaption.cacheKey] = "A saved translation"
+        voiceCaption.storeTranslation(record.translations, "A saved translation")
+        assertEquals("A saved translation", record.translations[MeaningRequest.cacheKey(passage.revisionKey, "English")])
         assertNull(record.translations[wordsCaption.cacheKey])
         assertFalse(wordsCaption.sharesContext(voiceCaption))
         assertEquals("A saved translation", record.cachedPracticeTranslation(passage, "English"))

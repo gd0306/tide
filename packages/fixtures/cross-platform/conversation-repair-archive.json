@@ -58,7 +58,9 @@
         }
       ],
       "assessments": [],
-      "translations": {},
+      "translations": {
+        "caption2/Chinese (Simplified)::p1:0": "我喜欢咖啡"
+      },
       "topics": [],
       "voiceSeconds": 0,
       "usageFinal": false,

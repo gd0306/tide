@@ -222,6 +222,10 @@ import TideEnglishCore
             guard attempt == token, started else { return }
             onEvent?(event)
         }
+        for id in update.completedTranscriptIDs {
+            guard attempt == token, started else { return }
+            onEvent?(["type": "session.transcript.completed", "turn_id": id])
+        }
         guard attempt == token, started else { return }
         do { for pcm in update.audio { try audio.play(pcm) } }
         catch { fail(TransportError.audio, token: token) }

@@ -81,6 +81,7 @@ fun TideEnglishApp(
     val prefs = vm.archive.preferences
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var consentPurpose by rememberSaveable { mutableStateOf<ModelPurpose?>(null) }
+    var consentHosted by rememberSaveable { mutableStateOf(false) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var focusAdvanced by rememberSaveable { mutableStateOf(false) }
@@ -107,16 +108,19 @@ fun TideEnglishApp(
     }
     fun askConsent(purpose: ModelPurpose) {
         vm.pendingCloudAction = null
-        if (vm.consentTarget(purpose) == null) vm.showModelRouteProblem(purpose)
-        else consentPurpose = purpose
+        val target = vm.consentTarget(purpose)
+        if (target == null) vm.showModelRouteProblem(purpose)
+        else { consentHosted = target.hosted != null; consentPurpose = purpose }
     }
 
     fun withConsent(action: CloudAction) {
         val purpose = action.modelPurpose
-        if (vm.hasScopedConsent(purpose) || vm.hasHostedActionConsent(action)) perform(action)
-        else if (vm.consentTarget(purpose) == null) vm.showModelRouteProblem(purpose)
+        val target = vm.consentTargetForAction(action)
+        if (vm.hasActionConsent(action)) perform(action)
+        else if (target == null) vm.showModelRouteProblem(purpose)
         else {
             vm.pendingCloudAction = action
+            consentHosted = target.hosted != null
             consentPurpose = purpose
         }
     }
@@ -195,7 +199,8 @@ fun TideEnglishApp(
                                 onCurrentTopic = { query -> withConsent(CloudAction.CurrentTopic(query)) },
                             )
                             2 -> WordsScreen(vm, onRehearse = { beginPractice(PracticeIntent.Rehearsal(it)) },
-                                onReviewConsent = { askConsent(ModelPurpose.VOCABULARY) })
+                                onReviewConsent = { askConsent(ModelPurpose.VOCABULARY) },
+                                onCheckCorrection = { withConsent(CloudAction.RequestCorrection(it)) })
                         }
                     }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp)
@@ -239,8 +244,8 @@ fun TideEnglishApp(
             }
 
             consentPurpose?.let { purpose ->
-                val target = remember(purpose) { vm.consentTarget(purpose) }
-                if (target != null) AIConsentDialog(configuration = target.profile.configuration, native = target.native,
+                val target = remember(purpose, consentHosted) { vm.consentTarget(purpose, hosted = consentHosted) }
+                if (target != null) AIConsentDialog(configuration = target.profile.configuration, native = target.native, hostedOrigin = target.hosted?.origin,
                     onAgree = {
                         if (vm.acceptModelConsent(target)) {
                             val action = vm.pendingCloudAction

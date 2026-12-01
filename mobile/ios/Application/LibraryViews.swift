@@ -356,6 +356,7 @@ struct SessionHistoryView: View {
             }
         }
     }
+    @State private var searchPresented = false
     @State private var selected: SessionRecord?
     @State private var deleting: SessionRecord?
     @Environment(\.dismiss) private var dismiss
@@ -365,7 +366,7 @@ struct SessionHistoryView: View {
                 if store.learningSessions.isEmpty { Text(UI("Your \(store.language.name) conversations will appear here.")).foregroundStyle(TideEnglishColor.secondary) }
                 if !search.isEmpty && matches.isEmpty { Text(UI("No matches")) }
                 ForEach(matches) { session in
-                    Button { selected = session } label: {
+                    Button { searchPresented = false; selected = session } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(title(session)).font(.headline)
                             Text(session.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(TideEnglishColor.secondary)
@@ -374,7 +375,7 @@ struct SessionHistoryView: View {
                         .swipeActions { Button(UI("Delete"), role: .destructive) { deleting = session }.disabled(session.endedAt == nil || coordinator.isRunning) }
                 }
             }.scrollContentBackground(.hidden).background(TideEnglishColor.cream)
-                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: UI("Search conversations"))
+                .searchable(text: $search, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: UI("Search conversations"))
                 .navigationTitle(UI("Past conversations")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(UI("Done")) { dismiss() } } }
         }.sheet(item: $selected) { session in EditableTranscriptView(sessionID: session.id, coordinator: coordinator) }
@@ -395,6 +396,7 @@ struct BackupDocument: FileDocument {
 struct EditableTranscriptView: View {
     let sessionID: UUID
     let coordinator: ConversationCoordinator
+    var focusedPassageID: String? = nil
     private var store: LearningStore { coordinator.store }
     @Environment(\.dismiss) private var dismiss
     @State private var editingID: String?
@@ -402,6 +404,7 @@ struct EditableTranscriptView: View {
     private var session: SessionRecord? { store.sessions.first { $0.id == sessionID } }
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ForEach(session?.passages ?? []) { passage in
@@ -429,10 +432,17 @@ struct EditableTranscriptView: View {
                                         .id(passage.revisionKey)
                                 }
                             }
-                        }
+                        }.id(passage.id)
                     }
                     ForEach(session?.topics ?? []) { topic in Text(.init(topic.text)); SourcesView(sources: topic.sources, date: topic.retrievedAt) }
                 }.padding(26)
+            }
+            .task(id: focusedPassageID) {
+                if let focusedPassageID {
+                    await Task.yield()
+                    proxy.scrollTo(focusedPassageID, anchor: .top)
+                }
+            }
             }.background(TideEnglishColor.cream).foregroundStyle(TideEnglishColor.ink)
                 .navigationTitle(UI("Our conversation")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(UI("Done")) { dismiss() } } }

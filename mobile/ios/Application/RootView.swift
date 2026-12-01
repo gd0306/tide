@@ -136,6 +136,7 @@ struct RootView: View {
             coordinator.prepareCaptionFollowingPreview()
             coordinator.prepareVocabularyPreview()
             coordinator.preparePracticePreview()
+            coordinator.prepareConversationRepairPreview()
             if VocabularyPerformancePreview.enabled { VocabularyPerformancePreview.seed(coordinator.store) }
             if ProcessInfo.processInfo.arguments.contains("--verify-network-recovery") {
                 coordinator.notice = await LiveTransport.verifyRecoveryLifecycle() ? "Network recovery lifecycle passed" : "Network recovery lifecycle failed"
@@ -193,7 +194,7 @@ struct TalkView: View {
     }
     var body: some View {
         GeometryReader { geometry in
-            let scrollPage = typeSize >= .xxxLarge || geometry.size.height < 480 || geometry.size.width < 365
+            let scrollPage = typeSize >= .xxxLarge || geometry.size.height < 480 || geometry.size.width < 365 || coordinator.pendingRepair != nil
             let compact = !scrollPage && geometry.size.height < 620
             if scrollPage {
                 ScrollView {
@@ -325,6 +326,16 @@ struct TalkView: View {
                     Text(UI("YOU")).font(.system(.caption2, design: .rounded, weight: .medium))
                     Text(String(user.text.suffix(160))).font(.caption).lineLimit(1)
                 }.foregroundStyle(TideEnglishColor.secondary).multilineTextAlignment(.center).padding(.top, 3)
+            }
+            if coordinator.pendingRepair != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(UI("Say it in your own words")).font(.subheadline.weight(.medium))
+                    Button(UI("Skip and keep talking")) { coordinator.skipRepair() }
+                        .font(.footnote).frame(minHeight: 44).accessibilityIdentifier("repair-skip")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else if let result = coordinator.recordedRepairStatus, result == .practiced || result == .skipped {
+                Text(UI(result == .practiced ? "Rephrasing practice saved" : "Rephrasing skipped"))
+                    .font(.footnote).foregroundStyle(TideEnglishColor.secondary).accessibilityIdentifier("repair-finished")
             }
             if coordinator.working { ProgressView(UI("Checking that for you…")).font(.caption).tint(TideEnglishColor.secondary) }
             if let sources = coordinator.session?.topics.last?.sources, !sources.isEmpty {
