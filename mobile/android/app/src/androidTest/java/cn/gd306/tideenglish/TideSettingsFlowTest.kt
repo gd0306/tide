@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.gd306.tideenglish.core.ModelProvider
+import cn.gd306.tideenglish.core.ModelPurpose
 import cn.gd306.tideenglish.core.Preferences
 import cn.gd306.tideenglish.core.ProviderConfiguration
 import org.junit.After
@@ -48,17 +49,19 @@ class TideSettingsFlowTest {
         compose.activity.getSharedPreferences("tide.presentation.v1", Context.MODE_PRIVATE).edit()
             .putString("theme", originalTheme).putString("language", originalLanguage).commit()
     }
-    @Test fun selectedProviderChangesModelAndRevokesPriorConsentThroughSingleRoute() {
+    @Test fun selectedProviderChangesModelWithoutGrantingConsentToNewRecipient() {
         compose.onNodeWithTag("model-api-settings").assertIsDisplayed().performClick()
         compose.onNodeWithTag("model-provider").performClick()
         compose.onNodeWithTag("model-provider-DEEPSEEK").performClick()
         compose.onNodeWithTag("model-name").assertTextContains(ModelProvider.DEEPSEEK.defaultModel)
-        compose.onNodeWithTag("model-config-save").performClick()
+        compose.onNodeWithTag("model-config-save").performScrollTo().performClick()
         compose.onNodeWithTag("api-key-input").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(ModelProvider.DEEPSEEK, vm.modelConfiguration.provider)
             assertEquals(ModelProvider.DEEPSEEK.defaultModel, vm.modelConfiguration.model)
-            assertNull(vm.archive.preferences.aiConsentVersion)
+            assertFalse(vm.hasScopedConsent(ModelPurpose.VOICE))
+            assertFalse(vm.hasScopedConsent(ModelPurpose.DEFAULT))
+            assertEquals(1, vm.archive.preferences.aiConsentVersion)
         }
         compose.onNodeWithTag("settings-conversation-access").assertDoesNotExist()
         compose.onNodeWithTag("advanced-api-key").assertDoesNotExist()

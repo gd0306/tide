@@ -218,7 +218,8 @@ private fun LanguageDropdown(title: String, subtitle: String, tag: String,
 }
 
 @Composable
-fun AIConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit, configuration: cn.gd306.tideenglish.core.ProviderConfiguration = cn.gd306.tideenglish.core.ProviderConfiguration()) {
+internal fun AIConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit, configuration: cn.gd306.tideenglish.core.ProviderConfiguration = cn.gd306.tideenglish.core.ProviderConfiguration(),
+                             native: cn.gd306.tideenglish.core.NativeVoiceRecipient? = null) {
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
@@ -238,9 +239,11 @@ fun AIConsentDialog(onAgree: () -> Unit, onDecline: () -> Unit, configuration: c
                     modifier = Modifier.semantics { heading() }.testTag("ai-consent-title"),
                 )
                 Text(
-                    uiText("Your selected text is sent to ${configuration.provider.displayName} at ${configuration.baseURL}, using ${configuration.model}. Native voice also sends microphone audio to the selected provider; device voice mode uses Android speech recognition and playback. Provider retention rules apply.", "你选择的文本将发送至 ${configuration.provider.displayName}（${configuration.baseURL}），使用 ${configuration.model}。原生语音也会向所选服务商发送麦克风音频；设备语音模式使用 Android 语音识别和朗读。服务商的数据保留规则适用。"),
+                    stringResource(R.string.model_consent_recipient, configuration.provider.displayName, configuration.baseURL, configuration.model),
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                if (native != null) Text(stringResource(R.string.model_consent_native, native.endpoint,
+                    native.model ?: stringResource(R.string.model_voice_glm)), style = MaterialTheme.typography.bodyLarge)
                 Text(
                     stringResource(R.string.consent_local_storage_note),
                     color = TideEnglishColors.Secondary,

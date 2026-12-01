@@ -98,6 +98,7 @@ internal fun TalkScreen(
     onOpenAppSettings: (() -> Unit)?,
     onSendTyped: (String) -> Unit,
     onLookup: (String, String) -> Unit,
+    onReviewMeaningConsent: () -> Unit = {},
     onHelp: () -> Unit,
     onDailyPractice: (DailyPracticePlan) -> Unit,
     onCheckCorrection: (CorrectionSource) -> Unit,
@@ -224,7 +225,7 @@ internal fun TalkScreen(
         if (vm.archive.preferences.meaningVisible) {
             Spacer(Modifier.height(10.dp))
             Column(
-                modifier = (if (passage == null) Modifier else Modifier.height(with(LocalDensity.current) { 66.dp * fontScale } + (if (vm.meaningFailed) 60.dp else 0.dp)).passageScroll(meaningScroll).then(meaningFollowing))
+                modifier = (if (passage == null) Modifier else Modifier.height(with(LocalDensity.current) { 66.dp * fontScale } + (if (vm.meaningFailed || vm.meaningRouteUnavailable) 60.dp else 0.dp)).passageScroll(meaningScroll).then(meaningFollowing))
                     .fillMaxWidth().testTag("meaning-passage-scroll"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -239,7 +240,9 @@ internal fun TalkScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("meaning-caption"),
             )
-            if (vm.meaningFailed) {
+            if (vm.meaningRouteUnavailable && passage != null) {
+                ModelRouteSetup(vm, cn.gd306.tideenglish.core.ModelPurpose.VOCABULARY, onReviewMeaningConsent)
+            } else if (vm.meaningFailed) {
                 Text(stringResource(if (vm.meaningLimitReached) R.string.talk_meaning_too_long else R.string.talk_meaning_failed), color = TideEnglishColors.Secondary, style = MaterialTheme.typography.bodySmall)
                 if (!vm.meaningLimitReached) TideEnglishTextButton(onClick = vm::retryMeaning) { Text(stringResource(R.string.talk_retry_meaning_button)) }
             }

@@ -25,19 +25,31 @@ class ProviderTeachingClient(
  private val policy: ReleaseModelPolicy,
 ):TeachingClient {
  private val client=client.newBuilder().followRedirects(false).followSslRedirects(false).cookieJar(CookieJar.NO_COOKIES).cache(null).build()
- override suspend fun respond(instructions:String,input:String,schema:JsonObject?,search:Boolean,purpose:HelperPurpose?):APIResult =
-  response(instructions,input,schema,search,null)
- suspend fun quickTranslate(request:QuickTranslationRequest):APIResult {
-  require(request.isValid)
-  return response(request.instructions,request.text,null,false,4096)
- }
- private suspend fun response(instructions:String,input:String,schema:JsonObject?,search:Boolean,outputTokenLimit:Int?):APIResult {
+ override suspend fun respond(instructions:String,input:String,schema:JsonObject?,search:Boolean,purpose:HelperPurpose?):APIResult {
   val config=policy.requireChat(configuration())
+  return respond(config,instructions,input,schema,search) { configuration().validated()==config }
+ }
+ suspend fun respond(config: ProviderConfiguration, instructions: String, input: String, schema: JsonObject? = null,
+                     search: Boolean = false, isCurrent: () -> Boolean): APIResult =
+  response(config,instructions,input,schema,search,null,isCurrent)
+
+ suspend fun quickTranslate(request:QuickTranslationRequest):APIResult {
+  val config=policy.requireChat(configuration())
+  return quickTranslate(config,request) { configuration().validated()==config }
+ }
+ suspend fun quickTranslate(config: ProviderConfiguration, request: QuickTranslationRequest, isCurrent: () -> Boolean): APIResult {
+  require(request.isValid)
+  return response(config,request.instructions,request.text,null,false,4096,isCurrent)
+ }
+ private suspend fun response(selected:ProviderConfiguration,instructions:String,input:String,schema:JsonObject?,search:Boolean,
+                              outputTokenLimit:Int?,isCurrent:()->Boolean):APIResult {
+  val config=policy.requireChat(selected)
+  requireCurrent(isCurrent)
   if(search && config.provider !in listOf(ModelProvider.OPENAI,ModelProvider.GLM)) throw ProviderException("This provider does not support current-topic search. Select OpenAI or GLM to search.")
   val body=payload(config,instructions,input,schema,search,outputTokenLimit)
   val request=teachingRequest(config,body)
-  val value=execute(request)
-  if(configuration().validated()!=config) throw kotlinx.coroutines.CancellationException("Provider selection changed.")
+  val value=try { execute(request) } catch (error: Exception) { requireCurrent(isCurrent); throw error }
+  requireCurrent(isCurrent)
   if(config.provider==ModelProvider.OPENAI) return decodeTeachingResponse(value)
   val choices=value["choices"] as? JsonArray ?: throw ProviderException(INCOMPLETE)
   if(choices.size!=1 || value["error"]!=null) throw ProviderException(INCOMPLETE)
@@ -96,6 +108,12 @@ class ProviderTeachingClient(
  }
  override suspend fun streamMeaning(instructions:String,input:String,onText:(String)->Unit):APIResult {
   val config=policy.requireChat(configuration())
+  return streamMeaning(config,instructions,input,onText) { configuration().validated()==config }
+ }
+ suspend fun streamMeaning(selected: ProviderConfiguration, instructions: String, input: String,
+                           onText: (String) -> Unit, isCurrent: () -> Boolean): APIResult {
+  val config=policy.requireChat(selected)
+  requireCurrent(isCurrent)
   val body=buildJsonObject {
    payload(config,instructions,input,null,false).forEach { (name,value) -> put(name,value) }
    put("stream",true)
@@ -103,7 +121,7 @@ class ProviderTeachingClient(
   }
   val request=teachingRequest(config,body,stream=true)
   val callbacks=currentCoroutineContext().minusKey(Job)
-  fun current() { if(configuration().validated()!=config) throw CancellationException("Provider selection changed.") }
+  suspend fun current() = withContext(callbacks) { requireCurrent(isCurrent) }
   try {
    return streamingResponse(client,request) { response ->
     if(!response.isSuccessful) throw httpFailure(response)
@@ -155,9 +173,12 @@ class ProviderTeachingClient(
     }
    }
   } catch(e:CancellationException) { throw e }
-  catch(e:APIClient.APIException.Refused) { throw ProviderException("This request could not be completed. Try another topic.") }
-  catch(e:ProviderException) { throw e }
-  catch(_:Exception) { throw ProviderException(INCOMPLETE) }
+  catch(e:APIClient.APIException.Refused) { current(); throw ProviderException("This request could not be completed. Try another topic.") }
+  catch(e:ProviderException) { current(); throw e }
+  catch(_:Exception) { current(); throw ProviderException(INCOMPLETE) }
+ }
+ private fun requireCurrent(isCurrent: () -> Boolean) {
+  if (!isCurrent()) throw CancellationException("Model route changed.")
  }
  private suspend fun execute(request:Request):JsonObject = suspendCancellableCoroutine { continuation ->
   val call=client.newCall(request); continuation.invokeOnCancellation { call.cancel() }

@@ -100,20 +100,26 @@ internal class DefinitionStore private constructor(context: Context, private val
         }
     }
 }
-internal fun definitionKey(vm: TideEnglishViewModel, word: WordState) = VocabularyDefinitionKey(word.id, word.lemma, word.meaning,
-    word.example.take(1200), vm.language.id, vm.archive.preferences.meaningLanguage, vm.modelConfiguration)
+internal fun definitionKey(vm: TideEnglishViewModel, word: WordState) =
+    vm.allowedConfiguration(ModelPurpose.VOCABULARY)?.let {
+        VocabularyDefinitionKey(word.id, word.lemma, word.meaning, word.example.take(1200),
+            vm.language.id, vm.archive.preferences.meaningLanguage, it)
+    }
 
 @Composable
-internal fun VocabularyDefinitions(vm: TideEnglishViewModel, word: WordState, store: DefinitionStore, compact: Boolean = false) {
+internal fun VocabularyDefinitions(vm: TideEnglishViewModel, word: WordState, store: DefinitionStore, compact: Boolean = false,
+                                   onReviewConsent: () -> Unit) {
     val key = definitionKey(vm, word)
-    val value = store.get(key) ?: if (key.learningLanguage == "en" && key.meaningLanguage == "English")
+    val meaningLanguage = vm.archive.preferences.meaningLanguage
+    val value = key?.let(store::get) ?: if (vm.language.id == "en" && meaningLanguage == "English")
         VocabularyDefinition(word.meaning, word.meaning).takeIf { word.meaning.isNotBlank() && word.meaning.length <= 600 } else null
-    val loading = store.isLoading(key)
-    val failed = store.hasFailure(key)
+    val loading = key?.let(store::isLoading) == true
+    val failed = key?.let(store::hasFailure) == true
     val scope = rememberCoroutineScope()
-    val allowed = vm.archive.preferences.aiConsentVersion == AI_CONSENT_VERSION && vm.hasKey && !vm.isRunning
+    val allowed = vm.hasScopedConsent(ModelPurpose.VOCABULARY) && vm.hasModelKey(vm.vocabularyConfiguration) && !vm.isRunning
     fun load() {
-        if (!allowed || !store.beginLoading(key)) return
+        if (key == null || !allowed || !store.beginLoading(key)) return
+        val route = vm.modelRoute(ModelPurpose.VOCABULARY)
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             var requestFailed = false
             try {
@@ -122,22 +128,25 @@ internal fun VocabularyDefinitions(vm: TideEnglishViewModel, word: WordState, st
                 val source = Json.encodeToString(mapOf("lemma" to word.lemma, "englishReferenceSense" to word.meaning, "example" to word.example.take(1200)))
                 val dataGeneration = vm.learningDataGeneration
                 val result = vm.fetchVocabularyDefinition(source, vm.language.name, key.meaningLanguage).validated()
-                if (key == definitionKey(vm, word) && dataGeneration == vm.learningDataGeneration) store.put(key, result)
+                if (key == definitionKey(vm, word) && route == vm.modelRoute(ModelPurpose.VOCABULARY) &&
+                    dataGeneration == vm.learningDataGeneration) store.put(key, result)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { requestFailed = true }
             finally { store.finishLoading(key, requestFailed) }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("vocabulary-definitions")) {
-        VocabularyDefinitionText(vm.language.name, key.meaningLanguage, value, word.meaning, compact)
+        VocabularyDefinitionText(vm.language.name, meaningLanguage, value, word.meaning, compact)
         if (value != null && store.persistenceFailed) Text(uiText("Definitions are available but could not be saved for next time.", "释义目前可用，但无法保存供下次使用。"), style = MaterialTheme.typography.bodySmall)
         if (value == null) {
-            if (!compact || loading || failed || !allowed) Text(when {
+            if (loading || failed || vm.isRunning || (!compact && allowed)) Text(when {
                 loading -> uiText("Loading definitions…", "正在加载释义…")
                 failed -> uiText("Definitions unavailable. Saved words remain available offline.", "暂时无法加载释义。已保存词汇仍可离线浏览。")
-                !allowed -> uiText("Add an API key and allow AI in Settings to load definitions.", "请在设置中添加 API 密钥并允许 AI，以加载释义。")
+                vm.isRunning -> uiText("End the conversation to load definitions.", "结束对话后即可加载释义。")
+                !allowed -> ""
                 else -> uiText("Load both definitions for these languages.", "加载这两种语言的释义。")
             }, style = MaterialTheme.typography.bodySmall)
+            if (!vm.isRunning && !allowed) ModelRouteSetup(vm, ModelPurpose.VOCABULARY, onReviewConsent)
             TideEnglishTextButton(onClick = ::load, enabled = allowed && !loading && store.canLoad()) { Text(if (failed) uiText("Retry", "重试") else uiText("Load definitions", "加载释义")) }
         }
     }

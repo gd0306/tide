@@ -94,6 +94,7 @@ data class FinalAssessmentTicket(
     val revisionKey: String,
     val attempts: Int = 0,
     val lastAttemptAt: Double? = null,
+    val modelIdentity: ModelIdentity? = null,
 ) {
     fun matches(session: SessionRecord, passage: Passage): Boolean =
         sessionID == session.id && passageID == passage.id && revisionKey == passage.revisionKey
@@ -113,12 +114,14 @@ object FinalAssessmentRecovery {
         } }
     }
 
-    fun enqueue(session: SessionRecord, tickets: List<FinalAssessmentTicket>): List<FinalAssessmentTicket> {
-        val passage = passage(session)
+    fun enqueue(session: SessionRecord, tickets: List<FinalAssessmentTicket>,
+                modelIdentity: ModelIdentity? = null): List<FinalAssessmentTicket> {
+        val passage = if (session.endedAt != null) passage(session)
+            else if (modelIdentity != null) passage(session.copy(endedAt = session.startedAt)) else null
         val existing = tickets.firstOrNull { it.sessionID == session.id }
         if (passage != null && existing?.matches(session, passage) == true) return tickets
         return tickets.filterNot { it.sessionID == session.id } +
-            listOfNotNull(passage?.let { FinalAssessmentTicket(session.id, it.id, it.revisionKey) })
+            listOfNotNull(passage?.let { FinalAssessmentTicket(session.id, it.id, it.revisionKey, modelIdentity = modelIdentity ?: existing?.modelIdentity) })
     }
 
     fun canAttempt(ticket: FinalAssessmentTicket, session: SessionRecord, now: Double): Boolean {

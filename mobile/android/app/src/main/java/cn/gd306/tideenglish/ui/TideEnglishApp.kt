@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import cn.gd306.tideenglish.TideEnglishViewModel
 import cn.gd306.tideenglish.R
 import cn.gd306.tideenglish.core.CloudAction
+import cn.gd306.tideenglish.core.ModelPurpose
 import cn.gd306.tideenglish.core.PracticeIntent
 import cn.gd306.tideenglish.core.AccountState
 import cn.gd306.tideenglish.AccountViewModel
@@ -79,7 +80,7 @@ fun TideEnglishApp(
     val accountState = account?.state?.collectAsStateWithLifecycle()?.value
     val prefs = vm.archive.preferences
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var showConsent by rememberSaveable { mutableStateOf(false) }
+    var consentPurpose by rememberSaveable { mutableStateOf<ModelPurpose?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var focusAdvanced by rememberSaveable { mutableStateOf(false) }
@@ -104,11 +105,19 @@ fun TideEnglishApp(
             CloudAction.Help -> vm.help()
         }
     }
+    fun askConsent(purpose: ModelPurpose) {
+        vm.pendingCloudAction = null
+        if (vm.consentTarget(purpose) == null) vm.showModelRouteProblem(purpose)
+        else consentPurpose = purpose
+    }
+
     fun withConsent(action: CloudAction) {
-        if (vm.hasScopedConsent()) perform(action)
+        val purpose = action.modelPurpose
+        if (vm.hasScopedConsent(purpose) || vm.hasHostedActionConsent(action)) perform(action)
+        else if (vm.consentTarget(purpose) == null) vm.showModelRouteProblem(purpose)
         else {
             vm.pendingCloudAction = action
-            showConsent = true
+            consentPurpose = purpose
         }
     }
 
@@ -144,8 +153,7 @@ fun TideEnglishApp(
                             aiConsentVersion = null,
                         ),
                     )
-                    vm.pendingCloudAction = null
-                    showConsent = true
+                    askConsent(ModelPurpose.VOICE)
                 }
             } else {
                 Scaffold(
@@ -177,6 +185,7 @@ fun TideEnglishApp(
                                 onSendTyped = { text -> withConsent(CloudAction.SendTyped(text)) },
                                 onLookup = { word, sentence -> withConsent(CloudAction.Lookup(word, sentence)) },
                                 onHelp = { withConsent(CloudAction.Help) },
+                                onReviewMeaningConsent = { askConsent(ModelPurpose.VOCABULARY) },
                                 onDailyPractice = { beginPractice(PracticeIntent.Daily(it)) },
                                 onCheckCorrection = { withConsent(CloudAction.RequestCorrection(it)) },
                             )
@@ -185,7 +194,8 @@ fun TideEnglishApp(
                                 onChoose = { tab = 0 },
                                 onCurrentTopic = { query -> withConsent(CloudAction.CurrentTopic(query)) },
                             )
-                            2 -> WordsScreen(vm, onRehearse = { beginPractice(PracticeIntent.Rehearsal(it)) })
+                            2 -> WordsScreen(vm, onRehearse = { beginPractice(PracticeIntent.Rehearsal(it)) },
+                                onReviewConsent = { askConsent(ModelPurpose.VOCABULARY) })
                         }
                     }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp)
@@ -199,9 +209,7 @@ fun TideEnglishApp(
                 ModalBottomSheet(onDismissRequest = { showSettings = false; focusAdvanced = false }, containerColor = TideEnglishColors.Cream,
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                     Column(Modifier.fillMaxHeight(.94f)) {
-                        SettingsScreen(vm, onExport, onImport, onReviewConsent = {
-                            vm.pendingCloudAction = null; showConsent = true
-                        }, onAccount = onEmailAccount, accountSummary = emailAccountSummary, focusAdvanced = focusAdvanced,
+                        SettingsScreen(vm, onExport, onImport, onReviewConsent = ::askConsent, onAccount = onEmailAccount, accountSummary = emailAccountSummary, focusAdvanced = focusAdvanced,
                             onDismiss = { showSettings = false; focusAdvanced = false },
                             onCheckCorrection = { withConsent(CloudAction.RequestCorrection(it)) })
                     }
@@ -215,11 +223,11 @@ fun TideEnglishApp(
                     onDismiss = vm::dismissCorrection)
             }
 
-            if (showCorrectionModel) ModelConfigurationDialog(vm, onDismiss = { showCorrectionModel = false })
+            if (showCorrectionModel) ModelConfigurationDialog(vm, onDismiss = { showCorrectionModel = false }, initialPurpose = ModelPurpose.VOCABULARY)
 
             if (vm.waitingForPracticeKey) ModelConfigurationDialog(vm,
                 onDismiss = { vm.finishPracticeKeySetup(saved = false) },
-                onSaved = { vm.finishPracticeKeySetup(saved = true) })
+                onSaved = { vm.finishPracticeKeySetup(saved = true) }, initialPurpose = ModelPurpose.VOICE)
 
             if (vm.practiceNeedsConfirmation) {
                 PracticeDialog(stringResource(R.string.practice_continue_title), vm::cancelPractice, "confirm-practice-start") {
@@ -230,20 +238,28 @@ fun TideEnglishApp(
                 }
             }
 
-            if (showConsent) AIConsentDialog(configuration = vm.modelConfiguration,
-                onAgree = {
-                    vm.updatePreferences(vm.archive.preferences.copy(aiConsentVersion = AI_CONSENT_VERSION))
-                    showConsent = false
-                    val action = vm.pendingCloudAction
-                    vm.pendingCloudAction = null
-                    action?.let(::perform)
-                },
-                onDecline = {
-                    showConsent = false
-                    if (vm.pendingCloudAction == CloudAction.StartPractice) vm.cancelPractice()
-                    vm.pendingCloudAction = null
-                },
-            )
+            consentPurpose?.let { purpose ->
+                val target = remember(purpose) { vm.consentTarget(purpose) }
+                if (target != null) AIConsentDialog(configuration = target.profile.configuration, native = target.native,
+                    onAgree = {
+                        if (vm.acceptModelConsent(target)) {
+                            val action = vm.pendingCloudAction
+                            vm.pendingCloudAction = null
+                            consentPurpose = null
+                            action?.let(::perform)
+                        } else {
+                            consentPurpose = null
+                            vm.pendingCloudAction = null
+                            vm.showModelRouteProblem(purpose)
+                        }
+                    },
+                    onDecline = {
+                        consentPurpose = null
+                        if (vm.pendingCloudAction == CloudAction.StartPractice) vm.cancelPractice()
+                        vm.pendingCloudAction = null
+                    },
+                )
+            }
 
             reportState.selection?.let { selected ->
                 androidx.compose.runtime.key(reportState.generation) {

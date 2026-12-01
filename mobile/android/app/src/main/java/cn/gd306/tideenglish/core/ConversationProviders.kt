@@ -32,9 +32,10 @@ data class HostedReadiness(val accountID: String? = null, val availableMilliseco
 object ConversationProviderPolicy {
     fun recoveryTickets(tickets: List<FinalAssessmentTicket>, hostedIDs: Set<String>) =
         tickets.filterNot { it.sessionID in hostedIDs }
-    fun enqueueRecovery(session: SessionRecord, tickets: List<FinalAssessmentTicket>, hostedIDs: Set<String>): List<FinalAssessmentTicket> =
+    fun enqueueRecovery(session: SessionRecord, tickets: List<FinalAssessmentTicket>, hostedIDs: Set<String>,
+                        modelIdentity: ModelIdentity? = null): List<FinalAssessmentTicket> =
         if (session.id in hostedIDs) tickets.filterNot { it.sessionID == session.id }
-        else if (session.endedAt != null) FinalAssessmentRecovery.enqueue(session, tickets) else tickets
+        else if (session.endedAt != null || modelIdentity != null) FinalAssessmentRecovery.enqueue(session, tickets, modelIdentity) else tickets
 
     fun canStart(choice: ConversationProvider, hasKey: Boolean, hosted: HostedReadiness): Boolean =
         when (choice) { ConversationProvider.PERSONAL_KEY -> hasKey; ConversationProvider.HOSTED_MINUTES -> hosted.ready }

@@ -17,6 +17,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +52,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import cn.gd306.tideenglish.core.ModelPurpose
+import cn.gd306.tideenglish.core.ModelConsentTarget
 import cn.gd306.tideenglish.ui.tidePluralStringResource as pluralStringResource
 import cn.gd306.tideenglish.ui.tideStringResource as stringResource
 import androidx.compose.ui.semantics.password
@@ -79,7 +83,7 @@ import cn.gd306.tideenglish.core.matchesPracticeSearch
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onImport: () -> Unit, onReviewConsent: () -> Unit,
+internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onImport: () -> Unit, onReviewConsent: (ModelPurpose) -> Unit,
                    onAccount: (() -> Unit)? = null, accountSummary: String? = null,
                    focusAdvanced: Boolean = false, onDismiss: () -> Unit = {},
                    onCheckCorrection: (CorrectionSource) -> Unit) {
@@ -91,6 +95,7 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
     var deleteAll by rememberSaveable { mutableStateOf(false) }
     var permissionDetails by rememberSaveable { mutableStateOf(false) }
     var revokeConsent by rememberSaveable { mutableStateOf(false) }
+    var revokeRecipient by remember { mutableStateOf<ModelConsentTarget?>(null) }
     var notices by rememberSaveable { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
     var transcript by remember { mutableStateOf<SessionRecord?>(null) }
@@ -121,8 +126,12 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
                 "main" -> {
                     item {
                         SettingsGroup {
-                            SettingsRow(uiText("Model & API key", "模型与 API 密钥"), vm.modelConfiguration.provider.displayName + " · " + vm.modelConfiguration.model,
+                            SettingsRow(uiText("Model & API key", "模型与 API 密钥"), vm.modelRouting.resolve(ModelPurpose.DEFAULT)?.label ?: stringResource(R.string.model_route_unavailable),
                                 enabled = !vm.isRunning, chevron = true, modifier = Modifier.testTag("model-api-settings"), onClick = { keyDialog = true })
+                            SettingsDivider()
+                            ModelPurposeChoice(vm, ModelPurpose.VOICE, "voice-model")
+                            SettingsDivider()
+                            ModelPurposeChoice(vm, ModelPurpose.VOCABULARY, "vocabulary-model")
                         }
                     }
                     item {
@@ -267,24 +276,42 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
     if (history) SettingsHistorySheet(vm, onDismiss = { history = false }, onSelect = { transcript = it }, onDelete = { deleteSession = it })
     if (permissionDetails) AlertDialog(onDismissRequest = { permissionDetails = false },
         title = { Text(stringResource(R.string.settings_section_ai_permission)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(if (prefs.aiConsentVersion == AI_CONSENT_VERSION) R.string.settings_ai_consent_accepted else R.string.settings_ai_consent_not_accepted),
-                style = MaterialTheme.typography.titleSmall)
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.settings_ai_permission_summary), color = TideEnglishColors.Secondary)
+            for (purpose in ModelPurpose.entries) {
+                val target = vm.consentTarget(purpose) ?: continue
+                val accepted = vm.hasScopedConsent(purpose)
+                Column {
+                    Text(modelPurposeLabel(purpose), style = MaterialTheme.typography.titleSmall)
+                    Text(target.profile.label, style = MaterialTheme.typography.bodySmall)
+                    if (accepted || vm.hasAnyConsent(target)) TideEnglishTextButton(onClick = {
+                        permissionDetails = false; revokeRecipient = target
+                    }) { Text(stringResource(R.string.model_route_revoke)) }
+                    if (!accepted) TideEnglishTextButton(onClick = {
+                        permissionDetails = false; onReviewConsent(purpose)
+                    }, modifier = Modifier.testTag(if (purpose == ModelPurpose.DEFAULT) "review-ai-consent" else "review-ai-consent-${purpose.name}")) {
+                        Text(stringResource(R.string.settings_review_consent_button))
+                    }
+                }
+            }
         } },
         confirmButton = {
             if (prefs.aiConsentVersion == AI_CONSENT_VERSION) TideEnglishTextButton(onClick = { permissionDetails = false; revokeConsent = true },
-                enabled = !vm.isRunning, modifier = Modifier.testTag("revoke-ai-consent")) {
-                Text(stringResource(R.string.settings_revoke_consent_button), color = TideEnglishColors.Red)
-            } else TideEnglishTextButton(onClick = { permissionDetails = false; onReviewConsent() },
-                enabled = !vm.isRunning, modifier = Modifier.testTag("review-ai-consent")) { Text(stringResource(R.string.settings_review_consent_button)) }
+                modifier = Modifier.testTag("revoke-ai-consent")) {
+                Text(stringResource(R.string.model_route_revoke_all), color = TideEnglishColors.Red)
+            }
         }, dismissButton = { TideEnglishTextButton(onClick = { permissionDetails = false }) { Text(stringResource(R.string.common_close)) } })
+    revokeRecipient?.let { target ->
+        ConfirmDialog(stringResource(R.string.model_route_revoke), stringResource(R.string.model_route_revoke_message, target.profile.label),
+            stringResource(R.string.settings_revoke_consent_button), { vm.revokeModelConsent(target); revokeRecipient = null },
+            { revokeRecipient = null })
+    }
     if (deleteAll) ConfirmDialog(stringResource(R.string.settings_delete_all_confirm_title), stringResource(R.string.settings_delete_all_confirm_message), stringResource(R.string.settings_delete_all_confirm_button), {
         deletionScope.launch { vm.deleteLearningData() }; deleteAll = false
     }, { deleteAll = false })
     if (revokeConsent) ConfirmDialog(stringResource(R.string.settings_revoke_consent_confirm_title),
         stringResource(R.string.settings_revoke_consent_confirm_message), stringResource(R.string.settings_revoke_consent_button), {
-            vm.updatePreferences(vm.archive.preferences.copy(aiConsentVersion = null)); revokeConsent = false
+            vm.revokeModelConsent(); revokeConsent = false
         }, { revokeConsent = false })
     deleteSession?.let { session -> ConfirmDialog(stringResource(R.string.history_delete_session_confirm_title), session.title, stringResource(R.string.common_delete), {
         deletionScope.launch { vm.deleteSession(session.id) }; deleteSession = null
@@ -369,6 +396,10 @@ internal fun TranscriptDialog(vm: TideEnglishViewModel, session: SessionRecord, 
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     item {
                         Text("${formatDate(liveSession.startedAt)} · ${pluralStringResource(R.plurals.history_passages_count, liveSession.passages.size, liveSession.passages.size)}", color = TideEnglishColors.Secondary)
+                        if (vm.assessmentWaitingForOriginalModel(liveSession.id)) {
+                            Text(stringResource(R.string.model_assessment_original_unavailable), color = TideEnglishColors.Secondary,
+                                modifier = Modifier.padding(top = 8.dp))
+                        }
                         if (!sourceLanguageSelected && liveSession.endedAt != null && liveSession.passages.any { it.speaker == Speaker.user }) {
                             Text(stringResource(R.string.practice_correction_source_language), color = TideEnglishColors.Secondary,
                                 modifier = Modifier.padding(top = 8.dp))

@@ -106,7 +106,9 @@ internal suspend fun translateForPractice(
 }
 
 internal fun SessionRecord.cachedPracticeTranslation(passage: Passage, meaningLanguage: String): String? =
-    (translations[MeaningRequest.cacheKey(passage.revisionKey, meaningLanguage)]
+    (translations.entries.lastOrNull { (key, _) ->
+        key.startsWith("caption3/$meaningLanguage/") && key.substringAfter("::") == passage.revisionKey
+    }?.value ?: translations[MeaningRequest.cacheKey(passage.revisionKey, meaningLanguage)]
         ?: translations["$meaningLanguage::${passage.revisionKey}"]
         ?: translations[passage.revisionKey])?.takeIf { it.isNotBlank() }
 

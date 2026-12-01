@@ -55,18 +55,18 @@ internal fun rememberQuickTranslationState(vm: TideEnglishViewModel): QuickTrans
     }
     val allowed = translationAllowed(vm)
     val request = QuickTranslationRequest(state.input, state.source, state.target)
-    LaunchedEffect(request, allowed, vm.modelConfiguration, vm.learningDataGeneration) {
+    LaunchedEffect(request, allowed, vm.modelRoute(ModelPurpose.VOCABULARY), vm.learningDataGeneration) {
         translator.reset()
         if (allowed) translator.update(request)
     }
     return state
 }
 
-private fun translationAllowed(vm: TideEnglishViewModel) = vm.archive.preferences.aiConsentVersion == AI_CONSENT_VERSION && vm.hasKey &&
+private fun translationAllowed(vm: TideEnglishViewModel) = vm.hasScopedConsent(ModelPurpose.VOCABULARY) && vm.hasModelKey(vm.vocabularyConfiguration) &&
     vm.conversationProvider == ConversationProvider.PERSONAL_KEY && !vm.isRunning
 
 @Composable
-internal fun QuickTranslation(vm: TideEnglishViewModel, state: QuickTranslationState) {
+internal fun QuickTranslation(vm: TideEnglishViewModel, state: QuickTranslationState, onReviewConsent: () -> Unit) {
     val translator = state.translator
     state.revision // Observe the controller's page-local state.
     val allowed = translationAllowed(vm)
@@ -136,11 +136,13 @@ internal fun QuickTranslation(vm: TideEnglishViewModel, state: QuickTranslationS
                     Button(onClick = { focus.clearFocus(); translator.update(request, immediately = true) }, enabled = allowed && request.isValid && !translator.isLoading,
                         modifier = Modifier.testTag("translation-submit")) { Text(if (translator.error != null) uiText("Retry", "重试") else uiText("Translate", "翻译")) }
                 }
-                Text(when {
-                    vm.isRunning -> uiText("End the conversation to use quick translation.", "结束对话后即可使用便捷翻译。")
-                    !allowed -> uiText("Add your API key and allow AI in Settings to translate.", "请在设置中选择自己的 API 密钥并允许 AI 翻译。")
-                    else -> uiText("Uses your selected model and API key.", "使用你已选择的模型和 API 密钥。")
-                }, style = MaterialTheme.typography.bodySmall, color = TideEnglishColors.Secondary)
+                when {
+                    vm.isRunning -> Text(uiText("End the conversation to use quick translation.", "结束对话后即可使用便捷翻译。"),
+                        style = MaterialTheme.typography.bodySmall, color = TideEnglishColors.Secondary)
+                    vm.conversationProvider != ConversationProvider.PERSONAL_KEY -> Text(uiText("Select your API key in Settings to translate.", "请在设置中选择使用自己的 API 密钥。"),
+                        style = MaterialTheme.typography.bodySmall, color = TideEnglishColors.Secondary)
+                    !allowed -> ModelRouteSetup(vm, ModelPurpose.VOCABULARY, onReviewConsent)
+                }
             }
         }
     }

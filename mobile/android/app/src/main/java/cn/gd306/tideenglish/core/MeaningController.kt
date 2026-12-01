@@ -9,18 +9,19 @@ import kotlinx.coroutines.launch
 
 data class MeaningRequest(
     val sessionID: String, val passageID: String, val revisionKey: String, val text: String,
-    val learningLanguageID: String, val meaningLanguage: String,
+    val learningLanguageID: String, val meaningLanguage: String, val recipient: String? = null,
 ) {
-    constructor(sessionID: String, passage: Passage, learningLanguageID: String, meaningLanguage: String) :
-        this(sessionID, passage.id, passage.revisionKey, passage.text, learningLanguageID, meaningLanguage)
+    constructor(sessionID: String, passage: Passage, learningLanguageID: String, meaningLanguage: String, recipient: String? = null) :
+        this(sessionID, passage.id, passage.revisionKey, passage.text, learningLanguageID, meaningLanguage, recipient)
 
-    val cacheKey get() = cacheKey(revisionKey, meaningLanguage)
+    val cacheKey get() = if (recipient == null) cacheKey(revisionKey, meaningLanguage)
+        else "caption3/$meaningLanguage/$recipient::$revisionKey"
 
     /** Caption text sent to the translation helper. Must match what the learner sees for this revision. */
     val translationInput get() = translationInput(text)
 
     fun sharesContext(other: MeaningRequest) = sessionID == other.sessionID && passageID == other.passageID &&
-        learningLanguageID == other.learningLanguageID && meaningLanguage == other.meaningLanguage
+        learningLanguageID == other.learningLanguageID && meaningLanguage == other.meaningLanguage && recipient == other.recipient
 
     companion object {
         fun cacheKey(revisionKey: String, language: String) = "caption2/$language::$revisionKey"
@@ -73,7 +74,8 @@ class MeaningController(
     fun update(request: MeaningRequest, cached: String? = null, utteranceComplete: Boolean = false, conversationEnded: Boolean = false) {
         if (desired?.sharesContext(request) != true) {
             val sameConversation = desired?.let { it.sessionID == request.sessionID &&
-                it.learningLanguageID == request.learningLanguageID && it.meaningLanguage == request.meaningLanguage } == true
+                it.learningLanguageID == request.learningLanguageID && it.meaningLanguage == request.meaningLanguage &&
+                it.recipient == request.recipient } == true
             if (translating && sameConversation) {
                 // A new display passage waits for the current request instead of starting a second helper.
                 rendered = null; displayed = null; text = ""; error = null; finalRequested = false; finalRetryAvailable = false; sessionEnded = false

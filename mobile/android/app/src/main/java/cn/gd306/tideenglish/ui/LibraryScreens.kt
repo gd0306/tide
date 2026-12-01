@@ -209,7 +209,7 @@ private fun CurrentTopicDialog(
 }
 
 @Composable
-internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection) -> Unit) {
+internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection) -> Unit, onReviewConsent: () -> Unit = {}) {
     val translation = rememberQuickTranslationState(vm)
     val definitionContext = androidx.compose.ui.platform.LocalContext.current
     val definitions = remember(definitionContext.applicationContext, vm.learningDataGeneration) { DefinitionStore.shared(definitionContext.applicationContext, vm.learningDataGeneration.toLong()) }
@@ -218,7 +218,7 @@ internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection)
     var selected by remember { mutableStateOf<WordState?>(null) }
     var practiceLibrary by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var flashcards by remember { mutableStateOf<cn.gd306.tideenglish.core.FlashcardDeck?>(null) }
-    val words = vm.learner.words.filter { search.isBlank() || it.lemma.contains(search, true) || it.meaning.contains(search, true) || definitions.matches(definitionKey(vm, it), search) }
+    val words = vm.learner.words.filter { search.isBlank() || it.lemma.contains(search, true) || it.meaning.contains(search, true) || definitionKey(vm, it)?.let { key -> definitions.matches(key, search) } == true }
     LazyColumn(
         Modifier.fillMaxSize().testTag("words-screen").padding(horizontal = 22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 120.dp),
@@ -242,7 +242,7 @@ internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection)
                     modifier = Modifier.testTag("open-correction-notebook"), onClick = { practiceLibrary = true })
             }
         }
-        item { QuickTranslation(vm, translation) }
+        item { QuickTranslation(vm, translation, onReviewConsent) }
         item {
             TideEnglishSearchField(search, { search = it.take(80) }, stringResource(R.string.words_search_placeholder))
         }
@@ -262,7 +262,7 @@ internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection)
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(word.lemma, style = MaterialTheme.typography.titleLarge)
-                        VocabularyDefinitions(vm, word, definitions, compact = true)
+                        VocabularyDefinitions(vm, word, definitions, compact = true, onReviewConsent = onReviewConsent)
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         RecallBars(word.bars)
@@ -290,18 +290,18 @@ internal fun WordsScreen(vm: TideEnglishViewModel, onRehearse: (SavedCorrection)
             onDismiss = { practiceLibrary = null })
     }
     flashcards?.let { FlashcardsDialog(it, onDismiss = { flashcards = null }) }
-    selected?.let { word -> WordDialog(vm, word, definitions, onRemove = { vm.hideWord(word.id); selected = null }, onDismiss = { selected = null }) }
+    selected?.let { word -> WordDialog(vm, word, definitions, onReviewConsent = onReviewConsent, onRemove = { vm.hideWord(word.id); selected = null }, onDismiss = { selected = null }) }
 }
 
 @Composable
-private fun WordDialog(vm: TideEnglishViewModel, word: WordState, definitions: DefinitionStore, onRemove: () -> Unit, onDismiss: () -> Unit) {
+private fun WordDialog(vm: TideEnglishViewModel, word: WordState, definitions: DefinitionStore, onReviewConsent: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = TideEnglishColors.Surface) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(15.dp)) {
                 Text(word.lemma, style = MaterialTheme.typography.headlineLarge)
                 if (word.id.startsWith("zh|")) PinyinHelp(word.lemma)
-                VocabularyDefinitions(vm, word, definitions)
+                VocabularyDefinitions(vm, word, definitions, onReviewConsent = onReviewConsent)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     RecallBars(word.bars); Text(wordLabel(word.label))
                 }

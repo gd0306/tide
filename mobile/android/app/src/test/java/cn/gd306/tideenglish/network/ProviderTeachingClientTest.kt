@@ -1,12 +1,46 @@
 package cn.gd306.tideenglish.network
 import cn.gd306.tideenglish.core.*
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 class ProviderTeachingClientTest {
+ @Test fun simultaneousRoleRequestsUseCapturedEndpointModelAndCredential() = runBlocking {
+  val voice = ProviderConfiguration(ModelProvider.CUSTOM, "voice-model", "https://voice.example/v1")
+  val words = ProviderConfiguration(ModelProvider.CUSTOM, "word-model", "https://words.example/api")
+  val voiceStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+  val releaseVoice = java.util.concurrent.CountDownLatch(1)
+  val requests = java.util.concurrent.LinkedBlockingQueue<Triple<String, String?, String>>()
+  val http = OkHttpClient.Builder().addInterceptor { chain ->
+   val request = chain.request()
+   val body = okio.Buffer().also { request.body!!.writeTo(it) }
+   val model = Json.parseToJsonElement(body.readUtf8()).jsonObject.getValue("model").jsonPrimitive.content
+   requests.add(Triple(request.url.toString(), request.header("Authorization"), model))
+   if (model == "voice-model") {
+    voiceStarted.complete(Unit)
+    check(releaseVoice.await(5, java.util.concurrent.TimeUnit.SECONDS))
+   }
+   Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+    .body("""{"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"$model"}}]}""".toResponseBody()).build()
+  }.build()
+  val client = ProviderTeachingClient({ error("Explicit requests must not use the default model") },
+   { if (it == voice) "synthetic-voice-key" else "synthetic-words-key" }, http, ReleaseModelPolicy.unrestricted)
+  var voiceCurrent = true
+  val voiceReply = async { runCatching { client.respond(voice, "Talk", "Hi", isCurrent = { voiceCurrent }) } }
+  withTimeout(5_000) { voiceStarted.await() }
+  try {
+   assertEquals("word-model", client.respond(words, "Explain", "Hello", isCurrent = { true }).text)
+   voiceCurrent = false
+  } finally { releaseVoice.countDown() }
+  assertTrue(voiceReply.await().exceptionOrNull() is kotlinx.coroutines.CancellationException)
+  assertEquals(Triple("https://voice.example/v1/chat/completions", "Bearer synthetic-voice-key", "voice-model"), requests.poll())
+  assertEquals(Triple("https://words.example/api/chat/completions", "Bearer synthetic-words-key", "word-model"), requests.poll())
+ }
+
  @Test fun undeclaredModelCannotReadKeyOrEmitAnyTeachingRequest()=runBlocking {
   val config=ProviderConfiguration(ModelProvider.DEEPSEEK,"synthetic-chat")
   val metadata="""{"schemaVersion":1,"publisherName":"","supportEmail":"","publicPagesReady":false,"links":{},"appFilingNumber":"","modelPolicy":"declaredOnly","aiServices":[]}"""
