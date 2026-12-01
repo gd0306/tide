@@ -38,9 +38,9 @@ import TideEnglishCore
         do {
             try await withTaskCancellationHandler {
                 let configuration = try api.modelPolicy.requireChat(api.configuration)
-                guard configuration.provider == .gemini, api.canProcessAI() else { throw TransportError.consent }
+                guard configuration.provider == .gemini, api.canProcessNative() else { throw TransportError.consent }
                 guard api.modelPolicy.permitsNative(configuration) else { throw CapabilityError.denied }
-                canProcess = { [weak api] in api?.canProcessAI() == true && api?.configuration == configuration }
+                canProcess = { [weak api] in api?.canProcessNative() == true }
                 self.instructions = instructions
                 let historyFrame = try GeminiLiveProtocol.history(history)
                 let setup = try GeminiLiveProtocol.setup(instructions: instructions, hasHistory: historyFrame != nil)

@@ -42,14 +42,14 @@ import TideEnglishCore
         system.onDegraded = { [weak self] in self?.onDegraded?($0) }
     }
     func connect(api: APIClient, instructions: String, history: [[String: Any]],
-                 hosted: HostedConnectRequest? = nil, locale: String, pauseSeconds: Int = 5) async throws {
+                 hosted: HostedConnectRequest? = nil, locale: String, pauseSeconds: Int = 5, voiceMode: ModelVoiceMode = .automatic) async throws {
         disconnect()
         let token = UUID(); attempt = token
         if hosted == nil { _ = try api.modelPolicy.requireChat(api.configuration) }
-        if hosted == nil, api.configuration.provider == .openAI, !api.modelPolicy.permitsNative(api.configuration) {
-            throw ReleaseModelPolicy.Unavailable()
-        }
-        if hosted != nil || api.configuration.provider == .openAI {
+        if hosted == nil && (voiceMode == .device || !api.modelPolicy.permitsNative(api.configuration)) {
+            mode = .system
+            try await system.connect(locale: locale, pauseSeconds: pauseSeconds)
+        } else if hosted != nil || api.configuration.provider == .openAI {
             mode = .openAI
             try await openAI.connect(api: api, instructions: instructions, history: history, hosted: hosted)
         } else if api.configuration.provider == .glm {

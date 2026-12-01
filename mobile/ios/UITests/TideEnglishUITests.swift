@@ -1297,6 +1297,50 @@ final class TideEnglishUITests: XCTestCase {
         screen.name = "Personal model provider settings"; screen.lifetime = .keepAlways; add(screen)
     }
 
+    func testSavedModelsCanBePinnedToDifferentRoles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--preview", "--preview-personal"]
+        app.launch()
+        app.buttons["Settings"].tap()
+        let voice = app.buttons["settings-voice-model"]
+        let vocabulary = app.buttons["settings-vocabulary-model"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 5))
+        XCTAssertTrue(vocabulary.exists)
+        XCTAssertTrue(voice.label.contains("Follow current model"))
+        XCTAssertTrue(vocabulary.label.contains("Follow current model"))
+        app.buttons["settings-model-provider"].tap()
+
+        let catalog = app.buttons["model-saved-profiles"]
+        for _ in 0..<6 {
+            if catalog.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(catalog.isHittable)
+        catalog.tap()
+        app.buttons["Add model"].tap()
+        let provider = app.buttons["model-provider-picker"]
+        for _ in 0..<6 {
+            if provider.isHittable { break }
+            app.swipeDown()
+        }
+        provider.tap()
+        app.buttons["DeepSeek"].tap()
+        let save = app.buttons["model-save"]
+        for _ in 0..<6 {
+            if save.isHittable { break }
+            app.swipeUp()
+        }
+        save.tap()
+        app.navigationBars["Model provider"].buttons["Done"].tap()
+
+        voice.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeek ·")).firstMatch.tap()
+        XCTAssertTrue(voice.label.contains("DeepSeek"))
+        XCTAssertFalse(voice.label.contains("Follow current model"))
+        XCTAssertTrue(vocabulary.label.contains("Follow current model"))
+        XCTAssertTrue(vocabulary.label.contains("OpenAI"))
+    }
+
     private func revealTalkControl(_ control: XCUIElement, in app: XCUIApplication) {
         let top = app.buttons["Settings"].frame.maxY + 8
         let bottom = app.otherElements["main-navigation"].frame.minY - 8

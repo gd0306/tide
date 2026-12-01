@@ -46,18 +46,19 @@ public struct FinalAssessmentResult: Sendable {
     }
     deinit { for job in jobs.values { job.request.cancel(); job.timer.cancel() } }
 
-    @discardableResult public func submit(_ session: SessionRecord) -> Bool {
+    @discardableResult public func submit(_ session: SessionRecord, assess request: ((SessionRecord, Passage) async throws -> FinalAssessmentResult)? = nil,
+                                          onResult completion: ((FinalAssessmentResult) -> Void)? = nil) -> Bool {
         guard session.endedAt != nil, jobs[session.id] == nil,
               let passage = session.passages.last(where: { $0.speaker == .user }), passage.text.count >= 3,
               !session.assessments.contains(where: { $0.passageID == passage.id && $0.revisionKey == passage.revisionKey }) else { return false }
-        let token = UUID(), deadline = Date().addingTimeInterval(timeout), assess = self.assess
+        let token = UUID(), deadline = Date().addingTimeInterval(timeout), assess = request ?? self.assess
         let request = Task { [weak self] in
             do {
                 let result = try await assess(session, passage)
                 guard !Task.isCancelled, let self, let job = self.jobs[session.id], job.token == token else { return }
                 self.jobs.removeValue(forKey: session.id)?.timer.cancel()
                 guard Date() <= job.deadline, result.sessionID == session.id, result.languageID == session.languageID else { return }
-                self.onResult?(result)
+                (completion ?? self.onResult)?(result)
             } catch {
                 guard let self, self.jobs[session.id]?.token == token else { return }
                 self.jobs.removeValue(forKey: session.id)?.timer.cancel()

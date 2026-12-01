@@ -188,7 +188,8 @@ struct OnboardingView: View {
         } else {
             coordinator.selectLanguage(targetID)
             coordinator.selectMeaningLanguage(meaningLanguage)
-            coordinator.store.updatePreferences { $0.meaningVisible = true; $0.aiConsentVersion = AIProcessingConsent.version }
+            coordinator.store.updatePreferences { $0.meaningVisible = true }
+            coordinator.acceptOnboardingAIConsent()
             done()
         }
     }
@@ -235,27 +236,39 @@ struct AIProcessingSettingsView: View {
     let coordinator: ConversationCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingWithdrawal = false
+    @State private var revokingModel: SavedModelProfile?
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Text(UI("AI processing")).font(.system(.title, design: .rounded, weight: .semibold))
                     Text(UI(coordinator.providerConsentSummary))
-                    Text(UI(coordinator.hasAIConsent
-                         ? "You’ve allowed this processing. You can withdraw permission at any time. This ends any active conversation and stops new AI requests."
+                    Text(UI(coordinator.hasAnyAIConsent
+                         ? "Permissions apply to individual models."
                          : "AI processing is off. Your saved words and conversations remain available on this iPhone."))
                         .foregroundStyle(TideEnglishColor.secondary)
                         .accessibilityIdentifier("ai-processing-status")
                     PublicInformationLink(page: .privacy).underline()
-                    if coordinator.hasAIConsent {
-                        Button(UI("Withdraw permission")) { confirmingWithdrawal = true }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .accessibilityIdentifier("ai-processing-withdraw")
-                    } else {
-                        Button(UI("Agree and enable AI")) { coordinator.acceptAIConsent() }
+                    if !coordinator.hasAIConsent {
+                        Button(UI("Agree and enable AI")) { coordinator.acceptAIConsent(for: .voice) }
                             .font(.headline).frame(maxWidth: .infinity).padding(18)
                             .foregroundStyle(TideEnglishColor.onAccent).background(TideEnglishColor.accent, in: RoundedRectangle(cornerRadius: 12))
                             .accessibilityIdentifier("ai-processing-enable")
+                    }
+                    ForEach(authorizedProfiles) { profile in
+                        Button {
+                            revokingModel = profile
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(modelChoiceLabel(profile.configuration))
+                                Text(UI("Withdraw model permission")).font(.footnote).foregroundStyle(TideEnglishColor.secondary)
+                            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                    }
+                    if coordinator.hasAnyAIConsent {
+                        Button(UI("Withdraw permission")) { confirmingWithdrawal = true }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("ai-processing-withdraw")
                     }
                 }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
             }.background(TideEnglishColor.cream).foregroundStyle(TideEnglishColor.ink).tint(TideEnglishColor.ink)
@@ -269,6 +282,25 @@ struct AIProcessingSettingsView: View {
             } message: {
                 Text(UI("Any active conversation will end. Your saved learning history stays on this iPhone. This does not undo processing already completed by your model provider."))
             }
+            .confirmationDialog(UI("Withdraw this model’s permission?"), isPresented: Binding(
+                get: { revokingModel != nil }, set: { if !$0 { revokingModel = nil } }
+            ), titleVisibility: .visible, presenting: revokingModel) { profile in
+                Button(UI("Withdraw model permission"), role: .destructive) {
+                    coordinator.withdrawAIConsent(for: profile.configuration)
+                    revokingModel = nil
+                }
+            } message: { profile in
+                Text(modelChoiceLabel(profile.configuration))
+            }
+    }
+
+    private var authorizedProfiles: [SavedModelProfile] {
+        var seen: [ProviderConfiguration] = []
+        return coordinator.modelCatalog.profiles.filter {
+            guard coordinator.hasConsent(for: $0.configuration), !seen.contains($0.configuration) else { return false }
+            seen.append($0.configuration)
+            return true
+        }
     }
 }
 

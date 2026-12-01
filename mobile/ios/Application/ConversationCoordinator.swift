@@ -15,13 +15,12 @@ import TideEnglishCore
     private(set) var inputLevel = 0.0
     private(set) var outputLevel = 0.0
     private(set) var isMuted = false
-    private let vocabulary: VocabularyController
     private var vocabularyScope = ""
     // Rebuilt by the store mutation/configuration hooks, never once per row.
     // Keep lazy initialization outside RootView's coordinator-construction boundary.
     @ObservationIgnored private var vocabularyKeys: Set<String>?
-    private let meanings: MeaningController
-    private let finalAssessments: FinalAssessmentQueue
+    private let finalAssessments = FinalAssessmentQueue { _, _ in throw CancellationError() }
+    @ObservationIgnored private var finalAssessmentClients: [UUID: APIClient] = [:]
     private var assessmentBudget = ForegroundAssessmentBudget()
     private(set) var pendingAssessmentIDs: Set<UUID> = []
     var hasAssessmentBudget: Bool { assessmentBudget.remaining > 0 }
@@ -63,8 +62,24 @@ import TideEnglishCore
         notice = "Your free minutes have ended. Updating your minutes before you continue."
     }
     private(set) var conversationProvider: ConversationProvider
-    private(set) var modelConfiguration: ProviderConfiguration
-    private var acceptedProviderIdentity = UserDefaults.standard.string(forKey: "tideenglish.ai-provider-consent.v1")
+    private(set) var modelCatalog: ModelRoutingSelection
+    private var consentGrants: ModelConsentGrants
+    private(set) var credentialRevision = UUID()
+    private(set) var vocabularyRouteRevision = UUID()
+    private var consentRecipient: ConsentRecipient?
+    private var topicResults: [String: TopicBrief] = [:]
+    @ObservationIgnored private var captionCache: [String: String] = [:]
+    @ObservationIgnored private var previewKeyOverrides: [String: Bool] = [:]
+    var modelEditorFocus: ModelPurpose?
+
+    var modelConfiguration: ProviderConfiguration { configuration(for: .default) }
+    var voiceConfiguration: ProviderConfiguration { configuration(for: .voice) }
+    var vocabularyConfiguration: ProviderConfiguration { configuration(for: .vocabulary) }
+    var voiceMode: ModelVoiceMode { (try? modelCatalog.resolve(.voice).voiceMode) ?? .automatic }
+
+    private func configuration(for purpose: ModelPurpose) -> ProviderConfiguration {
+        (try? modelCatalog.resolve(purpose).configuration) ?? ProviderConfiguration(provider: .custom)
+    }
     private(set) var personalKeyFailure: ProviderFailure?
     var hostedAccessFailure: HostedError?
     var showSettings = false
@@ -73,7 +88,11 @@ import TideEnglishCore
     var requestAccountFocus = false
     var showAIConsent = false
     private var startAfterConsent = false
-    private let api: APIClient
+    @ObservationIgnored private lazy var api = makeAPI(.voice, configuration: voiceConfiguration, hosted: conversationProvider == .hosted)
+    @ObservationIgnored private lazy var personalVocabularyAPI = makeAPI(.vocabulary, configuration: vocabularyConfiguration)
+    @ObservationIgnored private lazy var personalDefaultAPI = makeAPI(.default, configuration: modelConfiguration)
+    private var vocabularyAPI: APIClient { conversationProvider == .hosted ? api : personalVocabularyAPI }
+    private var defaultAPI: APIClient { conversationProvider == .hosted ? api : personalDefaultAPI }
     private let transport = ConversationVoiceTransport()
     private var fallbackTask: Task<Void, Never>?
     private var fallbackPromptTask: Task<Void, Never>?
@@ -103,102 +122,81 @@ import TideEnglishCore
     private var resetTask: Task<Void, Never>?
     private var resetDeadline: Date?
 
+    @ObservationIgnored private lazy var meanings = MeaningController(streaming: { [weak self] request, onText in
+        guard let self else { throw CancellationError() }
+        guard let language = LanguageRegistry.module(for: request.learningLanguageID) else { throw ArchiveError.unsupportedLanguage }
+        let client = self.vocabularyAPI
+        do {
+            let result = try await client.respond(instructions: TeachingPolicy.translation(language: language, meaningLanguage: request.meaningLanguage),
+                                                  input: request.translationInput, onText: onText)
+            return MeaningResult(text: result.text, inputTokens: result.usage.input, outputTokens: result.usage.output)
+        } catch let error as HostedError {
+            throw error.meaningGuidance
+        }
+    })
+
+    #if DEBUG && targetEnvironment(simulator)
+    private var vocabularyPreviewAttempts = 0
+    #endif
+    @ObservationIgnored private lazy var vocabulary = VocabularyController(cache: store.vocabularyCache) { [weak self] batch in
+        guard let self else { throw CancellationError() }
+        let client = self.vocabularyAPI
+        try client.route.check(consent: client.canProcessAI)
+        #if DEBUG && targetEnvironment(simulator)
+        if self.isPreview {
+            guard ProcessInfo.processInfo.arguments.contains("--preview-vocabulary") else { throw CancellationError() }
+            self.vocabularyPreviewAttempts += 1
+            if self.vocabularyPreviewAttempts == 1 && ProcessInfo.processInfo.arguments.contains("--preview-vocabulary-failure") {
+                throw VocabularyDefinitionError.invalidResponse
+            }
+            let rows: [[String: Any]] = batch.requests.enumerated().map { index, request in
+                let meaning = request.meaningLanguage == "French"
+                    ? (request.lemma == "journey" ? "un voyage" : "prendre soin de")
+                    : (request.lemma == "journey" ? "旅程；从一个地方到另一个地方的旅行。" : "照顾；照料某人或某物。")
+                return ["index": index, "learningDefinition": request.sense, "meaningDefinition": meaning]
+            }
+            let data = try JSONSerialization.data(withJSONObject: ["definitions": rows])
+            return try batch.decodeResponse(String(decoding: data, as: UTF8.self))
+        }
+        #endif
+        let result = try await client.respond(instructions: batch.instructions, input: batch.input, schema: batch.schema, purpose: "lookup")
+        return try batch.decodeResponse(result.text)
+    }
+
     init(store: LearningStore) {
         self.store = store
         #if DEBUG && targetEnvironment(simulator)
-        let previewRequested = ProcessInfo.processInfo.arguments.contains("--preview")
-        var restoredModel = previewRequested ? ProviderConfiguration(provider: .openAI) : ModelSettings.load()
-        let savedProvider = previewRequested ? nil : UserDefaults.standard.string(forKey: "tideenglish.conversation-provider")
-        #else
-        var restoredModel = ModelSettings.load()
-        let savedProvider = UserDefaults.standard.string(forKey: "tideenglish.conversation-provider")
-        #endif
-        modelConfiguration = restoredModel
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("--preview") {
-            conversationProvider = ProcessInfo.processInfo.arguments.contains("--preview-key") ? .personalKey : .hosted
-            let argument = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--preview-provider=") }
-            if argument != nil || ProcessInfo.processInfo.arguments.contains("--preview-personal") { conversationProvider = .personalKey }
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--preview") {
+            let argument = args.first { $0.hasPrefix("--preview-provider=") }
             let provider = argument.flatMap { ModelProvider(rawValue: String($0.dropFirst("--preview-provider=".count))) } ?? .openAI
-            restoredModel = ProviderConfiguration(provider: provider)
-            modelConfiguration = restoredModel
-            acceptedProviderIdentity = nil
+            let data = try? JSONEncoder().encode(ProviderConfiguration(provider: provider))
+            modelCatalog = ModelRoutingSelection.restore(catalog: nil, legacySelection: data)
+            consentGrants = ModelConsentGrants()
+            conversationProvider = args.contains("--preview-key") || argument != nil || args.contains("--preview-personal") ? .personalKey : .hosted
         } else {
-            conversationProvider = savedProvider.flatMap(ConversationProvider.init(rawValue:))
-                ?? (ManagedAccountConfiguration.load() == nil || CredentialStore.hasKey(configuration: restoredModel) ? .personalKey : .hosted)
-            if ManagedAccountConfiguration.load() == nil { conversationProvider = .personalKey }
+            let catalog = ModelSettings.loadCatalog()
+            modelCatalog = catalog
+            consentGrants = ModelSettings.loadConsents(legacyVersion: store.preferences.aiConsentVersion)
+            conversationProvider = Self.restoreConversationProvider(catalog: catalog)
         }
         #else
-        conversationProvider = savedProvider.flatMap(ConversationProvider.init(rawValue:))
-            ?? (ManagedAccountConfiguration.load() == nil || CredentialStore.hasKey(configuration: restoredModel) ? .personalKey : .hosted)
-        if ManagedAccountConfiguration.load() == nil { conversationProvider = .personalKey }
+        let catalog = ModelSettings.loadCatalog()
+        modelCatalog = catalog
+        consentGrants = ModelSettings.loadConsents(legacyVersion: store.preferences.aiConsentVersion)
+        conversationProvider = Self.restoreConversationProvider(catalog: catalog)
         #endif
-        let api = APIClient(configuration: restoredModel); self.api = api
-        api.canProcessAI = { store.preferences.aiConsentVersion == AIProcessingConsent.version || AudioVerification.requested }
-        finalAssessments = FinalAssessmentQueue { snapshot, passage in
-            guard store.preferences.aiConsentVersion == AIProcessingConsent.version || AudioVerification.requested else { throw AIProcessingConsent.ConsentError.required }
-            return try await Self.assess(api: api, snapshot: snapshot, passage: passage)
-        }
-        meanings = MeaningController(streaming: { request, onText in
-            guard store.preferences.aiConsentVersion == AIProcessingConsent.version || AudioVerification.requested else { throw AIProcessingConsent.ConsentError.required }
-            guard let language = LanguageRegistry.module(for: request.learningLanguageID) else { throw ArchiveError.unsupportedLanguage }
-            do {
-                let result = try await api.respond(instructions: TeachingPolicy.translation(language: language, meaningLanguage: request.meaningLanguage), input: request.translationInput, onText: onText)
-                return MeaningResult(text: result.text, inputTokens: result.usage.input, outputTokens: result.usage.output)
-            } catch let error as HostedError {
-                throw error.meaningGuidance
-            }
-        })
-        #if DEBUG && targetEnvironment(simulator)
-        var vocabularyPreviewAttempts = 0
-        #endif
-        vocabulary = VocabularyController(cache: store.vocabularyCache) { batch in
-            guard store.preferences.aiConsentVersion == AIProcessingConsent.version || AudioVerification.requested else {
-                throw AIProcessingConsent.ConsentError.required
-            }
-            #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--preview") {
-                guard ProcessInfo.processInfo.arguments.contains("--preview-vocabulary") else { throw CancellationError() }
-                vocabularyPreviewAttempts += 1
-                if vocabularyPreviewAttempts == 1 && ProcessInfo.processInfo.arguments.contains("--preview-vocabulary-failure") {
-                    throw VocabularyDefinitionError.invalidResponse
-                }
-                let rows: [[String: Any]] = batch.requests.enumerated().map { index, request in
-                    let meaning = request.meaningLanguage == "French"
-                        ? (request.lemma == "journey" ? "un voyage" : "prendre soin de")
-                        : (request.lemma == "journey" ? "旅程；从一个地方到另一个地方的旅行。" : "照顾；照料某人或某物。")
-                    return ["index": index, "learningDefinition": request.sense, "meaningDefinition": meaning]
-                }
-                let data = try JSONSerialization.data(withJSONObject: ["definitions": rows])
-                return try batch.decodeResponse(String(decoding: data, as: UTF8.self))
-            }
-            #endif
-            let result = try await api.respond(instructions: batch.instructions, input: batch.input, schema: batch.schema, purpose: "lookup")
-            return try batch.decodeResponse(result.text)
-        }
-        api.conversationProvider = conversationProvider
-        api.configuration = modelConfiguration
-        api.canProcessAI = { [weak self] in self?.hasAIConsent == true }
         meanings.onResult = { [weak self] request, result in
             guard let self, self.session?.id == request.sessionID else { return }
+            self.captionCache[self.scopedMeaningKey(request)] = result.text
+            // Keep the most recent meaning available in the learning history and cross-platform archive.
             self.session?.translations[request.cacheKey] = result.text
             self.session?.inputTokens += result.inputTokens; self.session?.outputTokens += result.outputTokens
             self.save()
         }
-        finalAssessments.onPendingChange = { [weak self] in self?.pendingAssessmentIDs = $0 }
-        finalAssessments.onResult = { [weak self] result in
-            guard let self, let updated = result.applying(to: self.store.sessions.first(where: { $0.id == result.sessionID })) else { return }
-            if self.conversationProvider == .hosted {
-                guard self.hasAIConsent else { return }
-                self.store.save(updated)
-                if self.session?.id == updated.id { self.session = updated }
-                return
-            }
-            guard self.hasAIConsent, let identity = try? ProviderConsent.identity(for: self.modelConfiguration),
-                  self.store.finalAssessmentTickets.contains(where: { $0.sessionID == updated.id && $0.provider == identity }) else { return }
-            do { try self.store.finishFinalAssessment(updated) }
-            catch { self.error = "Tide couldn’t save your progress. Please try again."; return }
-            if self.session?.id == updated.id { self.session = updated }
+        finalAssessments.onPendingChange = { [weak self] ids in
+            self?.pendingAssessmentIDs = ids
+            self?.finalAssessmentClients = self?.finalAssessmentClients.filter { ids.contains($0.key) } ?? [:]
         }
         vocabulary.onCacheChange = { [weak self] cache in
             guard let self else { return }
@@ -248,6 +246,25 @@ import TideEnglishCore
             Task { @MainActor in self?.end(reason: "Audio interrupted") }
         })
     }
+    private static func restoreConversationProvider(catalog: ModelRoutingSelection) -> ConversationProvider {
+        guard ManagedAccountConfiguration.load() != nil else { return .personalKey }
+        if let saved = UserDefaults.standard.string(forKey: "tideenglish.conversation-provider").flatMap(ConversationProvider.init(rawValue:)) {
+            return saved
+        }
+        return (try? catalog.resolve(.voice).configuration).map { CredentialStore.hasKey(configuration: $0) } == true ? .personalKey : .hosted
+    }
+
+    private func makeAPI(_ purpose: ModelPurpose, configuration: ProviderConfiguration, hosted: Bool = false) -> APIClient {
+        let client = APIClient(configuration: configuration, purpose: purpose)
+        client.conversationProvider = hosted ? .hosted : .personalKey
+        let recipient = ConsentRecipient(configuration: configuration, hosted: hosted, nativeAudio: false)
+        client.canProcessAI = { [weak self] in self?.allows(recipient) == true }
+        client.canProcessAudio = { [weak self] in
+            self?.allows(ConsentRecipient(configuration: configuration, hosted: hosted, nativeAudio: !hosted)) == true
+        }
+        return client
+    }
+
     var isRunning: Bool { state == .active || state == .connecting || state == .closing }
     var language: LanguageModule { store.language }
     var assistantPassage: Passage? { session?.passages.last(where: { $0.speaker == .assistant }) }
@@ -268,7 +285,21 @@ import TideEnglishCore
     private var practiceKeySetup = PracticeKeySetup()
     private(set) var practiceToConfirm: PracticeStart?
 
-    func modelKeySaved(_ available: Bool) { practiceKeySetup.keyWasSaved = available }
+    func modelKeySaved(_ available: Bool, for configuration: ProviderConfiguration) {
+        guard let service = try? configuration.credentialService() else { return }
+        if isPreview { previewKeyOverrides[service] = available }
+        if service == (try? voiceConfiguration.credentialService()) {
+            clearPersonalKeyFailure()
+            practiceKeySetup.keyWasSaved = available
+        }
+        if service == (try? vocabularyConfiguration.credentialService()) { resetVocabularyRoute() }
+        if service == (try? modelConfiguration.credentialService()) { resetDefaultRoute() }
+        for (id, client) in finalAssessmentClients where (try? client.configuration.credentialService()) == service {
+            client.invalidate()
+            finalAssessments.cancel(id)
+        }
+        credentialRevision = UUID()
+    }
     func settingsClosed() {
         guard let intent = practiceKeySetup.finishSettings(), intent.theme(language: language, archive: store.archive) != nil else { return }
         practiceToConfirm = intent
@@ -299,7 +330,23 @@ import TideEnglishCore
             notice = "Updating your minutes. You can continue this conversation shortly."
             Task { await refreshContinuation() }; return
         }
-        guard hasAIConsent else { practiceAfterConsent = practice; startAfterConsent = true; showAIConsent = true; return }
+        let profile: SavedModelProfile?
+        do {
+            profile = conversationProvider == .personalKey ? try modelCatalog.resolve(.voice) : nil
+            if let profile { _ = try PublicInformation.modelPolicy.requireChat(profile.configuration) }
+        } catch {
+            self.error = error.localizedDescription
+            requestAdvancedFocus = true
+            modelEditorFocus = .voice
+            showSettings = true
+            return
+        }
+        guard hasAIConsent else {
+            practiceAfterConsent = practice
+            requestAIConsent(for: .voice)
+            startAfterConsent = true
+            return
+        }
         #if DEBUG && targetEnvironment(simulator)
         let fixtureVoice = api.practiceMode == .fixture && practice != nil && ProcessInfo.processInfo.arguments.contains("--practice-voice-fixture")
         #else
@@ -309,11 +356,21 @@ import TideEnglishCore
             practiceKeySetup.awaitKey(for: practice)
             showSettings = true; return
         }
-        guard fixtureVoice || conversationProvider != .personalKey || CredentialStore.hasKey(configuration: modelConfiguration) else {
+        guard fixtureVoice || conversationProvider != .personalKey || CredentialStore.hasKey(configuration: voiceConfiguration) else {
             practiceKeySetup.awaitKey(for: practice)
-            requestAdvancedFocus = true; showSettings = true; return
+            requestAdvancedFocus = true; modelEditorFocus = .voice; showSettings = true
+            self.error = modelReadiness(for: .voice)
+            return
         }
         releaseBackgroundWork()
+        let client = makeAPI(.voice, configuration: profile?.configuration ?? voiceConfiguration, hosted: conversationProvider == .hosted)
+        api = client
+        if conversationProvider == .hosted {
+            vocabularyRouteRevision = UUID()
+            refreshVocabularyContext()
+            topicResults.removeAll()
+        }
+        captionCache.removeAll()
         cancelReset(); meanings.reset()
         error = nil; hostedAccessFailure = nil; notice = nil; lastAssessmentKey = ""
         lastLanguageCheck = ""; pendingCommands = [:]
@@ -339,9 +396,7 @@ import TideEnglishCore
         let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
         startingWithHistory = !history.isEmpty
         let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
-        api.conversationProvider = conversationProvider
-        api.hostedLease = nil
-        if conversationProvider == .personalKey { api.beginVoiceCredential() }
+        if conversationProvider == .personalKey { client.beginVoiceCredential() }
         connectionTask = Task { [weak self] in
             guard let self else { return }
             var checkingHostedAccess = self.conversationProvider == .hosted
@@ -371,8 +426,9 @@ import TideEnglishCore
                 }
                 guard self.session?.id == generation, self.state == .connecting else { return }
                 checkingHostedAccess = false
-                try await self.transport.connect(api: self.api, instructions: instructions, history: history, hosted: hosted, locale: self.language.locale,
-                                                 pauseSeconds: self.store.preferences.effectiveVoicePauseSeconds)
+                try await self.transport.connect(api: client, instructions: instructions, history: history, hosted: hosted, locale: self.language.locale,
+                                                 pauseSeconds: self.store.preferences.effectiveVoicePauseSeconds,
+                                                 voiceMode: profile?.voiceMode ?? .automatic)
                 self.continuationSession = nil; self.continuationOwner = nil; self.continuationReady = false
                 UserDefaults.standard.removeObject(forKey: self.continuationKey)
             }
@@ -388,53 +444,104 @@ import TideEnglishCore
         }
     }
     func selectConversationProvider(_ provider: ConversationProvider) {
-        guard !isRunning, provider != .hosted || ManagedAccountConfiguration.load() != nil || isPreview else { return }
+        guard !isRunning, conversationProvider != provider,
+              provider != .hosted || ManagedAccountConfiguration.load() != nil || isPreview else { return }
         clearContinuation()
         if provider == .hosted { clearPendingPractice() }
-        if conversationProvider != provider { correctionGeneration = UUID(); api.cancelAIRequests(); finalAssessments.cancelAll() }
         conversationProvider = provider
         if !isPreview { UserDefaults.standard.set(provider.rawValue, forKey: "tideenglish.conversation-provider") }
-        api.conversationProvider = provider
-        api.hostedLease = nil
-        refreshVocabularyContext()
+        api = makeAPI(.voice, configuration: voiceConfiguration, hosted: provider == .hosted)
+        resetVocabularyRoute()
+        resetDefaultRoute()
         error = nil; hostedAccessFailure = nil; notice = nil
     }
-    func configureModel(_ configuration: ProviderConfiguration) throws {
-        guard !isRunning else { throw ConfigurationError.activeConversation }
-        let value = try api.modelPolicy.requireChat(configuration)
-        if !isPreview { try ModelSettings.save(value) }
-        if value != modelConfiguration {
-            correctionGeneration = UUID()
-            api.cancelAIRequests(); finalAssessments.cancelAll(); store.discardFinalAssessments(); assessmentTask?.cancel()
-            fallbackTask?.cancel(); fallbackPromptTask?.cancel(); meanings.reset()
-            resetConversation()
-            modelConfiguration = value; api.configuration = value
-            acceptedProviderIdentity = "revoked"
-            if !isPreview { UserDefaults.standard.set("revoked", forKey: "tideenglish.ai-provider-consent.v1") }
-            store.updatePreferences { $0.aiConsentVersion = nil }
-        }
-        selectConversationProvider(.personalKey)
-        clearPersonalKeyFailure()
+
+    @discardableResult func saveModel(_ configuration: ProviderConfiguration, voiceMode: ModelVoiceMode, editing id: UUID?) throws -> UUID {
+        let value = try PublicInformation.modelPolicy.requireChat(configuration)
+        var changed = modelCatalog
+        let id = try changed.save(value, voiceMode: voiceMode, editing: id)
+        try applyModelCatalog(changed)
+        return id
     }
+
+    func selectModel(_ id: UUID?, for purpose: ModelPurpose) throws {
+        var changed = modelCatalog
+        try changed.select(id, for: purpose)
+        try applyModelCatalog(changed)
+    }
+
+    func removeModel(_ id: UUID) throws {
+        var changed = modelCatalog
+        try changed.remove(id)
+        try applyModelCatalog(changed)
+    }
+
+    private func applyModelCatalog(_ changed: ModelRoutingSelection) throws {
+        guard !isRunning else { throw ConfigurationError.activeConversation }
+        if !isPreview { try ModelSettings.save(changed) }
+        let previous = modelCatalog
+        modelCatalog = changed
+        if (try? previous.resolve(.vocabulary)) != (try? changed.resolve(.vocabulary)) { resetVocabularyRoute() }
+        if (try? previous.resolve(.default)) != (try? changed.resolve(.default)) { resetDefaultRoute() }
+        if (try? previous.resolve(.voice)) != (try? changed.resolve(.voice)) { clearPersonalKeyFailure() }
+    }
+
+    private func resetVocabularyRoute() {
+        personalVocabularyAPI.invalidate()
+        personalVocabularyAPI = makeAPI(.vocabulary, configuration: vocabularyConfiguration)
+        vocabularyRouteRevision = UUID()
+        correctionGeneration = UUID()
+        meanings.reset()
+        refreshVocabularyContext()
+        if hasAIConsent(for: .vocabulary) { scheduleTranslation() }
+    }
+
+    private func resetDefaultRoute() {
+        personalDefaultAPI.invalidate()
+        personalDefaultAPI = makeAPI(.default, configuration: modelConfiguration)
+        topicResults.removeAll()
+    }
+
+    var hasVoiceKey: Bool { hasModelKey(voiceConfiguration) }
+
+    func hasModelKey(_ configuration: ProviderConfiguration) -> Bool {
+        _ = credentialRevision
+        if isPreview {
+            guard let service = try? configuration.credentialService() else { return false }
+            return previewKeyOverrides[service] ?? (configuration.provider == .openAI && ProcessInfo.processInfo.arguments.contains("--preview-key"))
+        }
+        return CredentialStore.hasKey(configuration: configuration)
+    }
+
+    func modelReadiness(for purpose: ModelPurpose) -> String? {
+        _ = credentialRevision
+        guard conversationProvider == .personalKey else { return nil }
+        do {
+            let config = try PublicInformation.modelPolicy.requireChat(modelCatalog.resolve(purpose).configuration)
+            if !isPreview && !hasModelKey(config) {
+                return APIClient.CredentialError(provider: config.provider).localizedDescription
+            }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
     var supportsCurrentTopics: Bool { conversationProvider == .hosted || modelConfiguration.supportsSearch }
+    private var voiceSupportsSearch: Bool { conversationProvider == .hosted || api.configuration.supportsSearch }
     var voiceModeDescription: String {
-        switch modelConfiguration.provider {
-        case .openAI: "Native live voice · gpt-live-1"
+        guard let profile = try? modelCatalog.resolve(.voice) else { return ModelRoutingError.unavailable.localizedDescription }
+        return Self.voiceDescription(profile.configuration, mode: profile.voiceMode)
+    }
+
+    static func voiceDescription(_ configuration: ProviderConfiguration, mode: ModelVoiceMode) -> String {
+        if mode == .device || !PublicInformation.modelPolicy.permitsNative(configuration) {
+            return "Turn-based voice · on-device recognition and system reading"
+        }
+        return switch configuration.provider {
+        case .openAI: "Native live voice · \(ReleaseModelPolicy.openAILiveModel)"
         case .glm: "GLM native realtime voice; turn-based voice if realtime access is unavailable"
         case .gemini: "Gemini native live voice · gemini-3.8-live; turn-based voice if realtime access is unavailable"
         case .deepSeek, .custom: "Turn-based voice · on-device recognition and system reading"
         }
-    }
-    var providerConsentSummary: String {
-        if conversationProvider == .hosted { return AIProcessingConsent.summary }
-        let provider = modelConfiguration.provider.displayName
-        let voice: String = switch modelConfiguration.provider {
-        case .openAI: "Live voice audio goes directly to OpenAI."
-        case .glm: "Native realtime audio goes directly to GLM / BigModel. If realtime is unavailable, voice uses on-device recognition and system reading."
-        case .gemini: "Native live audio goes directly to Gemini. If realtime access is unavailable, voice uses on-device recognition and system reading."
-        case .deepSeek, .custom: "Voice recognition stays on this iPhone; recognised text goes to the selected model and replies use system reading."
-        }
-        return "With your permission, \(AppBrand.name) sends selected conversation text and learning context to \(provider) at \(modelConfiguration.baseURL) for conversations, meanings and learning assessment. \(voice) Your own key connects directly. Provider retention and billing rules apply. You can withdraw permission in Settings → AI processing."
     }
     private var isPreview: Bool {
         #if DEBUG
@@ -483,40 +590,126 @@ import TideEnglishCore
             return balance
         } catch { return nil }
     }
-    var hasAIConsent: Bool {
-        if AudioVerification.requested { return true }
-        if conversationProvider == .hosted { return store.preferences.aiConsentVersion == AIProcessingConsent.version }
-        return ProviderConsent.isAllowed(configuration: modelConfiguration, version: store.preferences.aiConsentVersion,
-                                         requiredVersion: AIProcessingConsent.version, acceptedIdentity: acceptedProviderIdentity)
+    private struct ConsentRecipient {
+        let configuration: ProviderConfiguration
+        let hosted: Bool
+        let nativeAudio: Bool
     }
-    func acceptAIConsent() {
-        acceptedProviderIdentity = try? ProviderConsent.identity(for: modelConfiguration)
-        if !isPreview { UserDefaults.standard.set(acceptedProviderIdentity, forKey: "tideenglish.ai-provider-consent.v1") }
-        store.updatePreferences { $0.aiConsentVersion = AIProcessingConsent.version }
+
+    private func recipient(for purpose: ModelPurpose) -> ConsentRecipient {
+        let configuration = configuration(for: purpose)
+        let hosted = conversationProvider == .hosted
+        let usesAudio = purpose == .voice && voiceMode == .automatic && PublicInformation.modelPolicy.permitsNative(configuration)
+            && [.openAI, .glm, .gemini].contains(configuration.provider)
+        return ConsentRecipient(configuration: configuration, hosted: hosted, nativeAudio: usesAudio)
+    }
+
+    private func allows(_ recipient: ConsentRecipient) -> Bool {
+        if AudioVerification.requested { return true }
+        if recipient.hosted { return consentGrants.hosted }
+        return consentGrants.allows(recipient.configuration, nativeAudio: recipient.nativeAudio)
+    }
+
+    var hasAIConsent: Bool { hasAIConsent(for: .voice) }
+    var hasAnyAIConsent: Bool { consentGrants.any }
+    func hasAIConsent(for purpose: ModelPurpose) -> Bool { allows(recipient(for: purpose)) }
+
+    func hasConsent(for configuration: ProviderConfiguration) -> Bool {
+        consentGrants.allows(configuration, nativeAudio: false)
+    }
+
+    var providerConsentSummary: String { consentSummary(consentRecipient ?? recipient(for: .voice)) }
+    func providerConsentSummary(for purpose: ModelPurpose) -> String { consentSummary(recipient(for: purpose)) }
+
+    private func consentSummary(_ recipient: ConsentRecipient) -> String {
+        if recipient.hosted { return AIProcessingConsent.summary }
+        let value = recipient.configuration
+        let target = "\(value.provider.displayName) · \(value.model)"
+        let text = "Allow \(AppBrand.name) to send selected text and learning context to \(target) at \(value.baseURL). Your key connects directly. Provider retention and billing rules apply."
+        guard recipient.nativeAudio else { return text }
+        let audio: String = switch value.provider {
+        case .openAI: "Microphone audio goes to OpenAI’s gpt-live-1 realtime model."
+        case .glm: "Microphone audio goes to GLM’s realtime service when available."
+        case .gemini: "Microphone audio goes to Gemini’s gemini-3.8-live model at \(GeminiLiveProtocol.baseURL)."
+        case .deepSeek, .custom: ""
+        }
+        return UI(text) + "\n\n" + UI(audio)
+    }
+
+    func requestAIConsent(for purpose: ModelPurpose) {
+        startAfterConsent = false
+        consentRecipient = recipient(for: purpose)
+        showAIConsent = true
+    }
+
+    func acceptAIConsent(for purpose: ModelPurpose? = nil) {
+        let recipient = purpose.map { self.recipient(for: $0) } ?? consentRecipient ?? recipient(for: .voice)
+        if recipient.hosted { consentGrants.hosted = true }
+        else { try? consentGrants.accept(recipient.configuration, nativeAudio: recipient.nativeAudio) }
+        saveConsentGrants()
+        consentRecipient = nil
         showAIConsent = false
         refreshVocabularyContext()
+        if hasAIConsent(for: .vocabulary) { scheduleTranslation() }
     }
-    func declineAIConsent() { practiceAfterConsent = nil; startAfterConsent = false; showAIConsent = false }
-    func withdrawAIConsent() {
-        // Revoke the provider binding independently of archive write success.
-        acceptedProviderIdentity = "revoked"
-        if !isPreview { UserDefaults.standard.set("revoked", forKey: "tideenglish.ai-provider-consent.v1") }
-        // Stop sending audio immediately, rather than waiting for a final provider event.
-        store.updatePreferences { $0.aiConsentVersion = nil }
-        clearPendingPractice(); correctionGeneration = UUID()
-        startAfterConsent = false; showAIConsent = false
-        languageGeneration = UUID()
-        api.cancelAIRequests()
-        fallbackTask?.cancel(); fallbackPromptTask?.cancel()
-        meanings.reset(); finalAssessments.cancelAll(); store.discardFinalAssessments()
-        assessmentTask?.cancel()
-        delegationTasks.values.forEach { $0.cancel() }; delegationTasks.removeAll()
-        if isRunning {
-            session?.endReason = "AI processing permission withdrawn"
-            finish(final: false)
+
+    func acceptOnboardingAIConsent() {
+        // The onboarding explanation explicitly covers OpenAI and Tide minutes.
+        consentGrants.hosted = true
+        if modelConfiguration.provider == .openAI { try? consentGrants.accept(modelConfiguration, nativeAudio: true) }
+        saveConsentGrants()
+    }
+
+    private func saveConsentGrants() {
+        if !isPreview { ModelSettings.saveConsents(consentGrants) }
+        store.updatePreferences { $0.aiConsentVersion = consentGrants.any ? AIProcessingConsent.version : nil }
+    }
+
+    func declineAIConsent() {
+        practiceAfterConsent = nil
+        startAfterConsent = false
+        consentRecipient = nil
+        showAIConsent = false
+    }
+
+    func withdrawAIConsent(for configuration: ProviderConfiguration) {
+        let identity = try? ProviderConsent.identity(for: configuration)
+        guard let identity else { return }
+        try? consentGrants.withdraw(configuration)
+        saveConsentGrants()
+        if (try? ProviderConsent.identity(for: vocabularyConfiguration)) == identity { resetVocabularyRoute() }
+        if (try? ProviderConsent.identity(for: modelConfiguration)) == identity { resetDefaultRoute() }
+        for (id, client) in finalAssessmentClients where client.conversationProvider == .personalKey &&
+                (try? ProviderConsent.identity(for: client.configuration)) == identity {
+            client.invalidate()
+            finalAssessments.cancel(id)
         }
+        if isRunning, api.conversationProvider == .personalKey, (try? ProviderConsent.identity(for: api.configuration)) == identity {
+            stopConsentRevokedConversation()
+        }
+    }
+
+    func withdrawAIConsent() {
+        consentGrants = ModelConsentGrants()
+        saveConsentGrants()
+        clearPendingPractice()
+        declineAIConsent()
+        resetVocabularyRoute()
+        resetDefaultRoute()
+        api.cancelAIRequests()
+        finalAssessmentClients.values.forEach { $0.invalidate() }
+        finalAssessments.cancelAll()
+        store.discardFinalAssessments()
+        if isRunning { stopConsentRevokedConversation() }
         error = nil; typedReplyError = nil; notice = nil
     }
+
+    private func stopConsentRevokedConversation() {
+        api.invalidate()
+        session?.endReason = "AI processing permission withdrawn"
+        finish(final: false)
+    }
+
     func resumeAfterAIConsent() {
         guard startAfterConsent else { return }
         startAfterConsent = false
@@ -548,17 +741,24 @@ import TideEnglishCore
     }
     // Includes complete source identities, so deletion, hiding and corrections invalidate pending results.
     private func refreshVocabularyContext() {
+        let scope = vocabularyCacheScope
         let requests = store.learner.words.map { VocabularyRequest(word: $0, learningLanguageID: language.id,
-            meaningLanguage: store.preferences.meaningLanguage).cacheKey }.sorted()
+            meaningLanguage: store.preferences.meaningLanguage, modelScope: scope).cacheKey }.sorted()
         vocabularyKeys = Set(requests)
         let fields = [language.id, store.preferences.meaningLanguage, conversationProvider.rawValue,
-                      modelConfiguration.provider.rawValue, modelConfiguration.model, modelConfiguration.baseURL,
-                      hasAIConsent ? "consent" : "no-consent"] + requests
+                      vocabularyRouteRevision.uuidString, scope,
+                      hasAIConsent(for: .vocabulary) ? "consent" : "no-consent"] + requests
         vocabularyScope = String(decoding: try! JSONEncoder().encode(fields), as: UTF8.self)
         vocabulary.setContext(vocabularyScope)
     }
+    private var vocabularyCacheScope: String {
+        if conversationProvider == .hosted { return "hosted" }
+        return ModelRequestRoute.cacheScope(for: vocabularyConfiguration) ?? "unavailable"
+    }
+
     func vocabularyRequest(for word: WordState) -> VocabularyRequest {
-        VocabularyRequest(word: word, learningLanguageID: language.id, meaningLanguage: store.preferences.meaningLanguage)
+        VocabularyRequest(word: word, learningLanguageID: language.id, meaningLanguage: store.preferences.meaningLanguage,
+                          modelScope: vocabularyCacheScope)
     }
     func vocabularyValue(for word: WordState) -> VocabularyDefinition? {
         if vocabularyKeys == nil { refreshVocabularyContext() }
@@ -571,12 +771,12 @@ import TideEnglishCore
     var vocabularyContext: String { vocabularyScope }
     func requestVocabulary(for word: WordState, retry: Bool = false) {
         if vocabularyKeys == nil { refreshVocabularyContext() }
-        guard hasAIConsent else { return }
+        guard hasAIConsent(for: .vocabulary) else { return }
         let request = vocabularyRequest(for: word)
         guard vocabularyKeys?.contains(request.cacheKey) == true else { return }
         vocabulary.request(request, retry: retry)
     }
-    func requestVocabularyConsent() { startAfterConsent = false; showAIConsent = true }
+    func requestVocabularyConsent() { requestAIConsent(for: .vocabulary) }
 
     func chooseTheme(_ theme: ConversationTheme?) {
         if !isRunning, session != nil { resetConversation() }
@@ -695,17 +895,20 @@ import TideEnglishCore
         }
     }
     private func saveWithFinalAssessment() {
-        if let session, hasAIConsent, conversationProvider == .personalKey,
-           let identity = try? ProviderConsent.identity(for: modelConfiguration) {
+        let client = api
+        if let session, client.conversationProvider == .personalKey,
+           let identity = try? ProviderConsent.identity(for: client.configuration), client.canProcessAI() {
             do {
                 try store.saveForFinalAssessment(session, provider: identity)
-                submitFinalAssessment(session, identity: identity)
+                submitFinalAssessment(session, client: client, identity: identity)
             } catch { self.error = "Tide couldn’t save your progress. Please export a backup and try again." }
         } else {
             save()
-            if hasAIConsent, conversationProvider == .hosted, let session { finalAssessments.submit(session) }
+            if client.conversationProvider == .hosted, client.canProcessAI(), let session {
+                enqueueFinalAssessment(session, client: client, identity: nil)
+            }
         }
-        if hasAIConsent { scheduleTranslation() }
+        if hasAIConsent(for: .vocabulary) { scheduleTranslation() }
     }
     private func fail(_ message: String) {
         error = message; session?.endReason = "Connection failed"
@@ -737,10 +940,10 @@ import TideEnglishCore
         // Bound short instruction updates conservatively below the protocol token cap.
         var command: [String: Any] = ["type": "session.\(kind).append", "event_id": id,
                                       "delegation_id": delegationID as Any? ?? NSNull(), "content": String(text.prefix(1000))]
-        if conversationProvider == .personalKey && (modelConfiguration.provider == .glm || modelConfiguration.provider == .gemini) { command["respond"] = respond }
+        if conversationProvider == .personalKey && (api.configuration.provider == .glm || api.configuration.provider == .gemini) { command["respond"] = respond }
         let accepted = transport.send(command)
         if accepted { pendingCommands[id] = .now }
-        else if conversationProvider == .personalKey && modelConfiguration.provider == .gemini && !respond {
+        else if conversationProvider == .personalKey && api.configuration.provider == .gemini && !respond {
             notice = "Live learning-plan updates apply at your next conversation."
         } else { notice = "A conversation update couldn’t be sent. You can keep speaking." }
         return accepted
@@ -793,7 +996,7 @@ import TideEnglishCore
         case "error":
             let details = event["error"] as? [String: Any]
             if let id = details?["client_event_id"] as? String { pendingCommands.removeValue(forKey: id) }
-            if conversationProvider == .personalKey && modelConfiguration.provider == .gemini &&
+            if conversationProvider == .personalKey && api.configuration.provider == .gemini &&
                details?["code"] as? String == "gemini_passive_update_unavailable" {
                 notice = "Live learning-plan updates apply at your next conversation."
                 return
@@ -835,12 +1038,17 @@ import TideEnglishCore
     private func scheduleTranslation() {
         guard store.preferences.meaningVisible, let session, let passage = assistantPassage else { return }
         let request = MeaningRequest(sessionID: session.id, passage: passage, learningLanguageID: session.languageID, meaningLanguage: store.preferences.meaningLanguage)
-        meanings.update(request, cached: session.translations[request.cacheKey], conversationEnded: state == .ended)
+        let cached = captionCache[scopedMeaningKey(request)] ?? (isPreview ? session.translations[request.cacheKey] : nil)
+        meanings.update(request, cached: cached, conversationEnded: state == .ended)
+    }
+    private func scopedMeaningKey(_ request: MeaningRequest) -> String {
+        request.sessionID.uuidString + "/" + vocabularyCacheScope + "/" + request.cacheKey
     }
     func retryMeaning() { scheduleTranslation(); meanings.retry() }
     func resetConversation() {
         guard !isRunning else { return }
         cancelReset(); meanings.reset(); saveTask?.cancel(); saveTask = nil
+        captionCache.removeAll()
         clearContinuation()
         languageGeneration = UUID()
         session = nil; selectedTheme = nil; pendingTopic = nil
@@ -858,23 +1066,53 @@ import TideEnglishCore
             self.resetConversation()
         }
     }
-    @discardableResult private func submitFinalAssessment(_ session: SessionRecord, identity: String) -> Bool {
-        guard api.practiceMode == .live, hasAIConsent, conversationProvider == .personalKey,
-              CredentialStore.hasKey(configuration: modelConfiguration), !finalAssessments.isPending(session.id) else { return false }
+    @discardableResult private func enqueueFinalAssessment(_ session: SessionRecord, client: APIClient, identity: String?) -> Bool {
+        let submitted = finalAssessments.submit(session, assess: { snapshot, passage in
+            try await Self.assess(api: client, snapshot: snapshot, passage: passage)
+        }, onResult: { [weak self] result in
+            guard let self, client.route.isCurrent, client.canProcessAI(),
+                  let updated = result.applying(to: self.store.sessions.first(where: { $0.id == result.sessionID })) else { return }
+            if let identity {
+                guard self.store.finalAssessmentTickets.contains(where: { $0.sessionID == updated.id && $0.provider == identity }) else { return }
+                do { try self.store.finishFinalAssessment(updated) }
+                catch { self.error = "Tide couldn’t save your progress. Please try again."; return }
+            } else {
+                self.store.save(updated)
+            }
+            if self.session?.id == updated.id {
+                // Translations may have been saved while the final assessment was pending.
+                self.session = self.store.sessions.first { $0.id == updated.id }
+            }
+        })
+        if submitted { finalAssessmentClients[session.id] = client }
+        return submitted
+    }
+
+    @discardableResult private func submitFinalAssessment(_ session: SessionRecord, client: APIClient, identity: String) -> Bool {
+        guard client.practiceMode == .live, client.canProcessAI(), !finalAssessments.isPending(session.id),
+              (try? client.modelPolicy.requireChat(client.configuration)) != nil,
+              CredentialStore.hasKey(configuration: client.configuration) else { return false }
         do {
             guard try store.beginFinalAssessment(session, provider: identity) else { return false }
-            return finalAssessments.submit(session)
+            return enqueueFinalAssessment(session, client: client, identity: identity)
         } catch { self.error = "Tide couldn’t save your progress. Please try again."; return false }
     }
+
     @discardableResult func retryFinalAssessments(manual: Bool = true) -> Bool {
-        guard !isPreview, hasAIConsent, conversationProvider == .personalKey,
-              CredentialStore.hasKey(configuration: modelConfiguration),
-              let identity = try? ProviderConsent.identity(for: modelConfiguration) else { return false }
+        guard !isPreview, conversationProvider == .personalKey, assessmentBudget.remaining > 0 else { return false }
         let remaining = assessmentBudget.remaining
-        guard remaining > 0 else { return false }
-        for record in FinalAssessmentRecovery.recover(store.archive.sessions, tickets: store.finalAssessmentTickets, provider: identity, consent: true,
-            excluding: assessmentBudget.excluding(pending: pendingAssessmentIDs, manual: manual), limit: remaining) {
-            if submitFinalAssessment(record, identity: identity) { assessmentBudget.record(record.id) }
+        let identities = Set(store.finalAssessmentTickets.map(\.provider))
+        for identity in identities {
+            guard let configuration = modelCatalog.configuration(matching: identity),
+                  consentGrants.allows(configuration, nativeAudio: false) else { continue }
+            let records = FinalAssessmentRecovery.recover(store.archive.sessions, tickets: store.finalAssessmentTickets,
+                provider: identity, consent: true, excluding: assessmentBudget.excluding(pending: pendingAssessmentIDs, manual: manual),
+                limit: assessmentBudget.remaining)
+            for record in records {
+                let client = makeAPI(.voice, configuration: configuration)
+                if submitFinalAssessment(record, client: client, identity: identity) { assessmentBudget.record(record.id) }
+            }
+            if assessmentBudget.remaining == 0 { break }
         }
         return assessmentBudget.remaining < remaining
     }
@@ -1122,7 +1360,7 @@ import TideEnglishCore
                 try await Task.sleep(for: .milliseconds(500))
                 guard self.session?.id == snapshot.id, self.state == .active, let current = self.session else { return }
                 guard let targetLanguage = LanguageRegistry.module(for: current.languageID) else { return }
-                let result = try await self.api.respond(instructions: TeachingPolicy.delegation(language: targetLanguage), input: TeachingPolicy.context(current), search: current.searchCalls < 3 && self.supportsCurrentTopics, purpose: "delegation")
+                let result = try await self.api.respond(instructions: TeachingPolicy.delegation(language: targetLanguage), input: TeachingPolicy.context(current), search: current.searchCalls < 3 && self.voiceSupportsSearch, purpose: "delegation")
                 guard self.session?.id == snapshot.id, self.state == .active else { return }
                 self.addUsage(result.usage)
                 if !result.sources.isEmpty {
@@ -1216,7 +1454,7 @@ import TideEnglishCore
     }
     @discardableResult private func performFallbackResponse() async -> Bool {
         guard state == .active, !working, hasAIConsent, let snapshot = session else { return false }
-        let generation = languageGeneration, configuration = modelConfiguration
+        let generation = languageGeneration, client = api
         let prompts = fallbackPrompts.snapshot()
         var completed = false
         working = true; transport.suspendInput()
@@ -1234,11 +1472,11 @@ import TideEnglishCore
             + prompts.text
         do {
             let input = snapshot.passages.isEmpty ? "Begin the conversation with the requested greeting." : TeachingPolicy.context(snapshot)
-            let result = try await api.respond(instructions: instructions, input: input,
-                                               search: supportsCurrentTopics && snapshot.searchCalls < 3, purpose: "conversation")
+            let result = try await client.respond(instructions: instructions, input: input,
+                                               search: voiceSupportsSearch && snapshot.searchCalls < 3, purpose: "conversation")
             try Task.checkCancellation()
             guard session?.id == snapshot.id, state == .active, generation == languageGeneration,
-                  configuration == modelConfiguration, hasAIConsent else { return false }
+                  client === api, client.canProcessAI() else { return false }
             addUsage(result.usage)
             let offset = fallbackOffset(session ?? snapshot)
             session?.append(Fragment(speaker: .assistant, text: result.text, startMS: offset, endMS: offset + 1,
@@ -1256,7 +1494,7 @@ import TideEnglishCore
             return true
         } catch is CancellationError { return false }
         catch {
-            guard session?.id == snapshot.id, state == .active, configuration == modelConfiguration else { return false }
+            guard session?.id == snapshot.id, state == .active, client === api, client.canProcessAI() else { return false }
             personalKeyFailure = Self.providerFailure(error)
             typedReplyError = error.localizedDescription
             notice = error.localizedDescription
@@ -1290,11 +1528,11 @@ import TideEnglishCore
     }
     func correctionRequest(session: SessionRecord, passage: Passage) -> CorrectionRequest {
         CorrectionRequest(sessionID: session.id, languageID: session.languageID, passage: passage,
-                          meaningLanguage: store.preferences.meaningLanguage, model: modelConfiguration, generation: correctionGeneration)
+                          meaningLanguage: store.preferences.meaningLanguage, model: vocabularyConfiguration, generation: correctionGeneration)
     }
     func canUseCorrection(_ request: CorrectionRequest) -> Bool {
-        guard !isRunning, hasAIConsent, conversationProvider == .personalKey,
-              request.generation == correctionGeneration, request.model == modelConfiguration,
+        guard !isRunning, hasAIConsent(for: .vocabulary), conversationProvider == .personalKey,
+              request.generation == correctionGeneration, request.model == vocabularyConfiguration,
               request.languageID == language.id, request.meaningLanguage == store.preferences.meaningLanguage,
               let record = store.archive.sessions.first(where: { $0.id == request.sessionID }),
               record.endedAt != nil, record.languageID == request.languageID else { return false }
@@ -1302,7 +1540,7 @@ import TideEnglishCore
             $0.revisionKey == request.passage.revisionKey && $0.text == request.passage.text }
     }
     func checkCorrection(_ request: CorrectionRequest) async throws -> SavedCorrection? {
-        guard hasAIConsent else { throw AIProcessingConsent.ConsentError.required }
+        guard hasAIConsent(for: .vocabulary) else { throw AIProcessingConsent.ConsentError.required }
         guard conversationProvider == .personalKey else { throw HostedError.personalKeyRequired }
         guard canUseCorrection(request) else { throw CancellationError() }
         let result = try await PracticeCorrectionResult.request(passage: request.passage) {
@@ -1334,7 +1572,7 @@ import TideEnglishCore
         let schema: [String: Any] = ["type": "object", "additionalProperties": false,
             "properties": ["hasCorrection": ["type": "boolean"], "corrected": ["type": "string"], "explanation": ["type": "string"]],
             "required": ["hasCorrection", "corrected", "explanation"]]
-        return try await api.respond(instructions: PracticePrompts.correction(languageName: language.name, meaningLanguage: request.meaningLanguage),
+        return try await vocabularyAPI.respond(instructions: PracticePrompts.correction(languageName: language.name, meaningLanguage: request.meaningLanguage),
                                      input: request.passage.text, schema: schema, purpose: "lookup").text
     }
     func saveCorrection(_ correction: SavedCorrection, for request: CorrectionRequest) throws {
@@ -1343,41 +1581,49 @@ import TideEnglishCore
         try store.saveCorrection(correction)
     }
     func quickTranslate(_ request: QuickTranslationRequest) async throws -> String {
-        guard hasAIConsent else { throw AIProcessingConsent.ConsentError.required }
+        guard hasAIConsent(for: .vocabulary) else { throw ModelRoutingError.consentRequired }
         guard request.isValid, !isRunning else { throw CancellationError() }
         guard conversationProvider == .personalKey else { throw HostedError.personalKeyRequired }
-        let generation = languageGeneration, configuration = modelConfiguration
+        let generation = languageGeneration, client = vocabularyAPI
         #if DEBUG && targetEnvironment(simulator)
         if isPreview {
             // Preview content is synthetic and never reads credentials or calls a provider.
             try await Task.sleep(for: .milliseconds(100))
+            try client.route.check(consent: client.canProcessAI)
             return request.targetLanguage == "Chinese (Simplified)" ? "你好！" : "Hello!"
         }
         #endif
-        let result = try await api.respond(instructions: request.instructions, input: request.text, purpose: "meaning", outputTokenLimit: 4096)
+        let result = try await client.respond(instructions: request.instructions, input: request.text, purpose: "meaning", outputTokenLimit: 4096)
         try Task.checkCancellation()
-        guard generation == languageGeneration, configuration == modelConfiguration, hasAIConsent,
-              conversationProvider == .personalKey, !isRunning else { throw CancellationError() }
+        guard generation == languageGeneration, client === vocabularyAPI, client.canProcessAI(), !isRunning else { throw CancellationError() }
         return result.text
     }
+
     func lookup(word: String, sentence: String) async throws -> String {
-        guard hasAIConsent else { throw AIProcessingConsent.ConsentError.required }
-        let generation = languageGeneration, sessionID = session?.id
-        let result = try await api.respond(instructions: TeachingPolicy.lookup(language: language, meaningLanguage: store.preferences.meaningLanguage), input: "Selected: \(word)\nSentence: \(sentence)", purpose: "lookup")
-        guard generation == languageGeneration else { throw CancellationError() }
+        let client = vocabularyAPI
+        let generation = languageGeneration, sessionID = session?.id, meaningLanguage = store.preferences.meaningLanguage
+        let result = try await client.respond(instructions: TeachingPolicy.lookup(language: language, meaningLanguage: meaningLanguage),
+                                              input: "Selected: \(word)\nSentence: \(sentence)", purpose: "lookup")
+        guard generation == languageGeneration, client === vocabularyAPI, client.canProcessAI(),
+              meaningLanguage == store.preferences.meaningLanguage else { throw CancellationError() }
         if session?.id == sessionID { addUsage(result.usage); scheduleSave() }
         return result.text
     }
+
     func currentTopic(_ query: String) async throws -> TopicBrief {
-        let targetLanguage = language, generation = languageGeneration
-        if let cached = store.learningSessions.flatMap(\.topics).first(where: { $0.languageID == targetLanguage.id && $0.query.lowercased() == query.lowercased() && $0.isFresh }) { return cached }
+        let targetLanguage = language, generation = languageGeneration, client = defaultAPI
         guard supportsCurrentTopics else { throw ChatCompletion.Failure.searchUnavailable }
-        guard hasAIConsent else { throw AIProcessingConsent.ConsentError.required }
-        if conversationProvider == .hosted && api.hostedLease == nil { throw HostedError.personalKeyRequired }
-        let result = try await api.respond(instructions: TeachingPolicy.currentTopic(language: targetLanguage), input: String(query.prefix(500)), search: true, purpose: "topic")
-        guard generation == languageGeneration else { throw CancellationError() }
+        try client.route.check(consent: client.canProcessAI)
+        if client.conversationProvider == .hosted && client.hostedLease == nil { throw HostedError.personalKeyRequired }
+        let cacheKey = targetLanguage.id + "/" + query.lowercased()
+        if let cached = topicResults[cacheKey], cached.isFresh { return cached }
+        let result = try await client.respond(instructions: TeachingPolicy.currentTopic(language: targetLanguage),
+                                              input: String(query.prefix(500)), search: true, purpose: "topic")
+        guard generation == languageGeneration, client === defaultAPI, client.canProcessAI() else { throw CancellationError() }
         guard !result.sources.isEmpty else { throw TopicError.unsourced }
         let brief = TopicBrief(languageID: targetLanguage.id, query: query, text: result.text, sources: result.sources)
+        topicResults = topicResults.filter { $0.value.isFresh }
+        topicResults[cacheKey] = brief
         if session == nil || !isRunning {
             var saved = SessionRecord(languageID: targetLanguage.id, title: query); saved.endedAt = .now; saved.topics = [brief]
             saved.inputTokens = result.usage.input; saved.outputTokens = result.usage.output; saved.searchCalls = result.usage.searches; store.save(saved)

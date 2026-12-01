@@ -195,15 +195,15 @@ struct PassageCorrectionView: View {
                 }
             } else {
                 Button(UI(failed ? "Try again" : "Check my sentence"), systemImage: "text.magnifyingglass") {
-                    if coordinator.hasAIConsent { check() } else { consent = true }
+                    if coordinator.hasAIConsent(for: .vocabulary) { check() } else { consent = true }
                 }.disabled(coordinator.isRunning)
                     .accessibilityIdentifier(failed ? "retry-correction" : "request-correction")
             }
             if let status { Text(UI(status)).font(.footnote).foregroundStyle(TideEnglishColor.secondary) }
         }
         .sheet(isPresented: $consent) {
-            AIConsentView(summary: coordinator.providerConsentSummary, agree: {
-                coordinator.acceptAIConsent(); consent = false
+            AIConsentView(summary: coordinator.providerConsentSummary(for: .vocabulary), agree: {
+                coordinator.acceptAIConsent(for: .vocabulary); consent = false
                 check()
             }, decline: { consent = false })
         }

@@ -5,17 +5,23 @@ struct ModelProviderSettingsView: View {
     let coordinator: ConversationCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var configuration: ProviderConfiguration
+    @State private var profileID: UUID?
+    @State private var voiceMode: ModelVoiceMode
+    @State private var removingProfile = false
     @State private var drafts: [ModelProvider: ProviderConfiguration] = [:]
     @State private var key = ""
     @State private var hasSavedKey = false
-    @State private var previewSavedServices: Set<String> = []
-    @State private var previewRemovedServices: Set<String> = []
     @State private var message: String?
     @State private var removingKey = false
 
     init(coordinator: ConversationCoordinator) {
         self.coordinator = coordinator
-        _configuration = State(initialValue: coordinator.modelConfiguration)
+        let focus = coordinator.modelEditorFocus ?? .default
+        let id = coordinator.modelCatalog.selectedID(for: focus) ?? coordinator.modelCatalog.defaultID
+        let profile = coordinator.modelCatalog.profiles.first { $0.id == id }
+        _configuration = State(initialValue: profile?.configuration ?? ProviderConfiguration(provider: .openAI))
+        _profileID = State(initialValue: profile?.id)
+        _voiceMode = State(initialValue: profile?.voiceMode ?? .automatic)
     }
 
     private let policy = PublicInformation.modelPolicy
@@ -75,7 +81,7 @@ struct ModelProviderSettingsView: View {
                     }
                 }
             } header: { Text(UI("Chat model")) } footer: {
-                Text(UI("The selected chat model handles conversations, meanings and learning assessment. Custom endpoints must use HTTPS and support OpenAI-compatible chat completions."))
+                Text(UI("Custom endpoints must use HTTPS and support OpenAI-compatible chat completions."))
             }
 
             Section {
@@ -91,7 +97,7 @@ struct ModelProviderSettingsView: View {
                         .disabled(coordinator.isRunning)
                 }
                 if let failure = coordinator.personalKeyFailure,
-                   configuration == coordinator.modelConfiguration {
+                   configuration == coordinator.voiceConfiguration {
                     Text(UI(failureMessage(failure)))
                         .foregroundStyle(TideEnglishColor.secondary)
                     if hostedAvailable && coordinator.conversationProvider == .personalKey {
@@ -107,12 +113,18 @@ struct ModelProviderSettingsView: View {
             }
 
             Section(UI("Voice")) {
+                Picker(UI("Voice mode"), selection: $voiceMode) {
+                    Text(UI("Automatic")).tag(ModelVoiceMode.automatic)
+                    Text(UI("Device recognition and reading")).tag(ModelVoiceMode.device)
+                }.pickerStyle(.menu).disabled(coordinator.isRunning).accessibilityIdentifier("model-voice-mode")
                 Text(UI(voiceDescription))
                     .accessibilityIdentifier("model-voice-description")
                 Text(UI("Saving a key stores the credential on this iPhone. Start a conversation to use voice, or check a sentence to use the text model."))
                     .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
-                Text(UI("The voice model is separate from the chat model above."))
-                    .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
+                if voiceMode == .automatic && [.openAI, .glm, .gemini].contains(configuration.provider) && policy.permitsNative(configuration) {
+                    Text(UI("The voice model is separate from the chat model above."))
+                        .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
+                }
                 if configuration.provider == .gemini {
                     Text(UI("Gemini Live connections may stop after about 10 minutes. Your conversation is saved; start a new conversation to continue."))
                         .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
@@ -135,23 +147,103 @@ struct ModelProviderSettingsView: View {
                     Link(UI(configuration.provider == .gemini ? "Google AI Studio" : "\(configuration.provider.displayName) console"), destination: console)
                 }
             } footer: {
-                Text(UI(coordinator.isRunning ? "End this conversation before changing model settings." : "Changes apply to the next conversation. A new provider asks for AI processing permission before sending data."))
+                Text(UI(coordinator.isRunning ? "End this conversation before changing model settings." : "Each model asks for AI processing permission before first use."))
+            }
+
+            Section(UI("Saved models")) {
+                Menu {
+                    ForEach(coordinator.modelCatalog.profiles) { profile in
+                        Button {
+                            loadProfile(profile)
+                        } label: {
+                            if profileID == profile.id { Label(choiceLabel(profile.configuration), systemImage: "checkmark") }
+                            else { Text(choiceLabel(profile.configuration)) }
+                        }
+                    }
+                    Button(UI("Add model"), systemImage: "plus") { newProfile() }
+                        .accessibilityIdentifier("model-add-profile")
+                } label: {
+                    LabeledContent(UI("Editing model"), value: profileID == nil ? UI("New model") : choiceLabel(configuration))
+                }.disabled(coordinator.isRunning).accessibilityIdentifier("model-saved-profiles")
+                if let profileID {
+                    if coordinator.modelCatalog.defaultID == profileID {
+                        Text(UI("Current model")).foregroundStyle(TideEnglishColor.secondary)
+                    } else {
+                        Button(UI("Use as current model")) { useAsCurrent(profileID) }
+                            .disabled(coordinator.isRunning).accessibilityIdentifier("model-set-default")
+                    }
+                    if coordinator.modelCatalog.profiles.count > 1 {
+                        Button(UI("Remove model"), role: .destructive) { removingProfile = true }
+                            .disabled(coordinator.isRunning).accessibilityIdentifier("model-remove-profile")
+                    } else {
+                        Text(UI("Add another model before removing this one.")).font(.footnote).foregroundStyle(TideEnglishColor.secondary)
+                    }
+                }
             }
         }
         .scrollContentBackground(.hidden).background(TideEnglishColor.cream)
         .navigationTitle(UI("Model provider")).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button(UI("Done")) { key = ""; dismiss() } } }
-        .onAppear { refreshSavedStatus() }
+        .onAppear { coordinator.modelEditorFocus = nil; refreshSavedStatus() }
         .onDisappear { key = "" }
         .confirmationDialog(UI("Remove the saved key?"), isPresented: $removingKey, titleVisibility: .visible) {
             Button(UI("Remove key"), role: .destructive) { removeKey() }
         } message: {
-            Text(UI("The selected provider will need a new key before a conversation can start."))
+            Text(UI("Every saved model that uses this key will need a new key before sending requests."))
+        }
+        .confirmationDialog(UI("Remove this model?"), isPresented: $removingProfile, titleVisibility: .visible) {
+            Button(UI("Remove model"), role: .destructive) { removeProfile() }
+        } message: {
+            VStack(alignment: .leading) {
+                if let profileID {
+                    let uses = coordinator.modelCatalog.uses(of: profileID)
+                    if uses.contains(.default) { Text(UI("Another saved model becomes the current model.")) }
+                    if uses.contains(.voice) { Text(UI("Voice call model will follow the current model.")) }
+                    if uses.contains(.vocabulary) { Text(UI("Vocabulary meaning model will follow the current model.")) }
+                }
+                Text(UI("The API key stays saved."))
+            }
         }
     }
 
-    private func choiceLabel(_ value: ProviderConfiguration) -> String {
-        "\(value.provider.displayName) · \(value.model)" + (value.provider == .custom ? " · " + value.baseURL : "")
+    private func choiceLabel(_ value: ProviderConfiguration) -> String { modelChoiceLabel(value) }
+
+    private func newProfile() {
+        profileID = nil
+        voiceMode = .automatic
+        drafts = [:]
+        configuration = policy.chatChoices.first ?? ProviderConfiguration(provider: configuration.provider)
+        clearDraftKey()
+    }
+
+    private func loadProfile(_ profile: SavedModelProfile) {
+        profileID = profile.id
+        voiceMode = profile.voiceMode
+        configuration = profile.configuration
+        drafts = [:]
+        clearDraftKey()
+    }
+
+    private func clearDraftKey() {
+        key = ""
+        message = nil
+        refreshSavedStatus()
+    }
+
+    private func useAsCurrent(_ id: UUID) {
+        do {
+            try coordinator.selectModel(id, for: .default)
+            message = "Current model updated."
+        } catch { message = error.localizedDescription }
+    }
+
+    private func removeProfile() {
+        guard let profileID else { return }
+        do {
+            try coordinator.removeModel(profileID)
+            if let current = try? coordinator.modelCatalog.resolve(.default) { loadProfile(current) }
+            else { newProfile() }
+        } catch { message = error.localizedDescription }
     }
 
     private var isPreview: Bool {
@@ -171,12 +263,15 @@ struct ModelProviderSettingsView: View {
     }
 
     private var voiceDescription: String {
+        if voiceMode == .device {
+            return "Device recognition sends text to the chat model above and reads its replies aloud."
+        }
         if policy.restricted && !policy.permitsNative(configuration) {
-            return "Native realtime voice is unavailable for this model in this release."
+            return "Native realtime voice is unavailable for this model in this release. The device reads the selected chat model’s replies."
         }
         return switch configuration.provider {
         case .openAI: "Native live voice uses gpt-live-1."
-        case .glm: "GLM native realtime voice uses its own voice model. If realtime access is unavailable, voice uses on-device recognition and system reading."
+        case .glm: "GLM native realtime voice selects its model on the provider’s server. If realtime access is unavailable, voice uses on-device recognition and system reading."
         case .gemini: "Gemini native live voice uses gemini-3.8-live. If realtime access is unavailable, voice uses on-device recognition and system reading."
         case .deepSeek, .custom: "Turn-based voice uses on-device recognition and system reading."
         }
@@ -220,14 +315,7 @@ struct ModelProviderSettingsView: View {
 
     private func refreshSavedStatus() {
         guard let value = try? configuration.validated() else { hasSavedKey = false; return }
-        if isPreview {
-            let service = (try? value.credentialService()) ?? ""
-            let legacyKey = ProcessInfo.processInfo.arguments.contains("--preview-key") && value.provider == .openAI &&
-                !previewRemovedServices.contains(service)
-            hasSavedKey = legacyKey || previewSavedServices.contains(service)
-        } else {
-            hasSavedKey = CredentialStore.hasKey(configuration: value)
-        }
+        hasSavedKey = coordinator.hasModelKey(value)
     }
 
     private func save() {
@@ -236,20 +324,13 @@ struct ModelProviderSettingsView: View {
         do {
             let value = try policy.requireChat(configuration)
             let replacement = key.isEmpty ? nil : try ProviderConfiguration.validatedCredential(key)
-            if let replacement {
-                if isPreview {
-                    let service = try value.credentialService()
-                    previewSavedServices.insert(service)
-                    previewRemovedServices.remove(service)
-                } else {
-                    try CredentialStore.save(replacement, configuration: value)
-                }
-            }
-            try coordinator.configureModel(value)
+            if let replacement, !isPreview { try CredentialStore.save(replacement, configuration: value) }
+            profileID = try coordinator.saveModel(value, voiceMode: voiceMode, editing: profileID)
+            if replacement != nil && value == coordinator.voiceConfiguration { coordinator.selectConversationProvider(.personalKey) }
             configuration = value
             drafts[value.provider] = value
+            if replacement != nil { coordinator.modelKeySaved(true, for: value) }
             refreshSavedStatus()
-            coordinator.modelKeySaved(hasSavedKey)
             message = replacement == nil ? "Model settings saved." : "Key saved on this iPhone. It will be checked when you start a conversation."
         } catch {
             message = error.localizedDescription
@@ -260,18 +341,16 @@ struct ModelProviderSettingsView: View {
         guard !coordinator.isRunning else { return }
         do {
             let value = try configuration.validated()
-            if isPreview {
-                let service = try value.credentialService()
-                previewSavedServices.remove(service)
-                previewRemovedServices.insert(service)
-            } else {
-                try CredentialStore.delete(configuration: value)
-            }
+            if !isPreview { try CredentialStore.delete(configuration: value) }
             key = ""
-            coordinator.clearPersonalKeyFailure()
+            coordinator.modelKeySaved(false, for: value)
             refreshSavedStatus()
-            coordinator.modelKeySaved(false)
             message = "Key removed. Add a key before talking with \(value.provider.displayName)."
         } catch { message = error.localizedDescription }
     }
+}
+
+@MainActor func modelChoiceLabel(_ value: ProviderConfiguration) -> String {
+    let model = value.model.isEmpty ? UI("Select model") : value.model
+    return UI(value.provider.displayName) + " · " + model + (value.provider == .custom && !value.baseURL.isEmpty ? " · " + value.baseURL : "")
 }

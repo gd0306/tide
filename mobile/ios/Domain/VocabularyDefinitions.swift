@@ -43,16 +43,17 @@ public struct VocabularyRequest: Codable, Equatable, Sendable {
     public let lemma: String
     public let sense: String
     public let example: String
+    public let modelScope: String?
     private let sourceFingerprint: String
     private enum CodingKeys: String, CodingKey {
-        case wordID, learningLanguageID, meaningLanguage, lemma, sense, example, sourceFingerprint
+        case wordID, learningLanguageID, meaningLanguage, lemma, sense, example, sourceFingerprint, modelScope
     }
-    public init(word: WordState, learningLanguageID: String, meaningLanguage: String) {
+    public init(word: WordState, learningLanguageID: String, meaningLanguage: String, modelScope: String? = nil) {
         wordID = word.id; lemma = word.lemma; sense = word.meaning
         example = Self.excerpt(word.example, form: word.form)
         let source = try! JSONEncoder().encode([word.example, word.form])
         sourceFingerprint = SHA256.hash(data: source).map { String(format: "%02x", $0) }.joined()
-        self.learningLanguageID = learningLanguageID; self.meaningLanguage = meaningLanguage
+        self.learningLanguageID = learningLanguageID; self.meaningLanguage = meaningLanguage; self.modelScope = modelScope
     }
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -63,6 +64,7 @@ public struct VocabularyRequest: Codable, Equatable, Sendable {
         sense = try container.decode(String.self, forKey: .sense)
         example = try container.decode(String.self, forKey: .example)
         sourceFingerprint = try container.decode(String.self, forKey: .sourceFingerprint)
+        modelScope = try container.decodeIfPresent(String.self, forKey: .modelScope)
         guard sourceFingerprint.utf8.count == 64,
               sourceFingerprint.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
             throw VocabularyDefinitionError.invalidRequest
@@ -70,7 +72,7 @@ public struct VocabularyRequest: Codable, Equatable, Sendable {
     }
     // An encoded tuple cannot alias when source fields contain separators or JSON escapes.
     public var cacheKey: String {
-        let tuple = ["vocabulary1", learningLanguageID, canonicalMeaningLanguage, wordID, lemma, sense, example, sourceFingerprint]
+        let tuple = ["vocabulary1", learningLanguageID, canonicalMeaningLanguage, wordID, lemma, sense, example, sourceFingerprint] + (modelScope.map { [$0] } ?? [])
         return String(decoding: try! JSONEncoder().encode(tuple), as: UTF8.self)
     }
     public var englishFallback: VocabularyDefinition? {
@@ -78,9 +80,10 @@ public struct VocabularyRequest: Codable, Equatable, Sendable {
         return VocabularyDefinition(learningDefinition: sense, meaningDefinition: sense)
     }
     fileprivate var canonicalMeaningLanguage: String { meaningLanguage == "Chinese" ? "Chinese (Simplified)" : meaningLanguage }
-    fileprivate var scope: [String] { [learningLanguageID, canonicalMeaningLanguage] }
+    fileprivate var scope: [String] { [learningLanguageID, canonicalMeaningLanguage] + (modelScope.map { [$0] } ?? []) }
     fileprivate var isValid: Bool {
         LanguageRegistry.module(for: learningLanguageID) != nil && MeaningLanguages.all.contains(canonicalMeaningLanguage) &&
+        (modelScope.map { VocabularyBounds.text($0, maximum: 64) } ?? true) &&
         VocabularyBounds.text(wordID, maximum: 1024) && VocabularyBounds.text(lemma, maximum: 200) &&
         VocabularyBounds.text(sense, maximum: 600) && VocabularyBounds.text(example, maximum: 1200, emptyAllowed: true)
     }

@@ -62,6 +62,7 @@ struct CurrentTopicView: View {
     @State private var brief: TopicBrief?
     @State private var loading = false
     @State private var error: String?
+    @State private var consent = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -90,8 +91,16 @@ struct CurrentTopicView: View {
             }.background(TideEnglishColor.cream).foregroundStyle(TideEnglishColor.ink)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(UI("Close")) { dismiss() } } }
         }
+        .sheet(isPresented: $consent) {
+            AIConsentView(summary: coordinator.providerConsentSummary(for: .default), agree: {
+                coordinator.acceptAIConsent(for: .default)
+                consent = false
+                find()
+            }, decline: { consent = false })
+        }
     }
     private func find() {
+        guard coordinator.hasAIConsent(for: .default) else { consent = true; return }
         loading = true; error = nil
         Task { do { brief = try await coordinator.currentTopic(query) } catch { self.error = error.localizedDescription }; loading = false }
     }
@@ -268,7 +277,9 @@ private struct VocabularyDefinitionStatus: View {
     let word: WordState
     var body: some View {
         if coordinator.vocabularyValue(for: word) == nil {
-            if !coordinator.hasAIConsent {
+            if let failure = coordinator.modelReadiness(for: .vocabulary) {
+                Text(UI(failure)).font(.footnote).foregroundStyle(TideEnglishColor.secondary)
+            } else if !coordinator.hasAIConsent(for: .vocabulary) {
                 Button(UI("Allow AI definitions")) { coordinator.requestVocabularyConsent() }
                     .font(.footnote).frame(minHeight: 44).accessibilityIdentifier("vocabulary-consent")
             } else if coordinator.vocabularyIsLoading(for: word) {
@@ -445,7 +456,6 @@ struct SettingsView: View {
     let coordinator: ConversationCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var account = ManagedAccountStore()
-    @State private var hasKey = Self.initialHasKey()
     @State private var showingKey = false
     @State private var confirmingPersonalKey = false
     @State private var showingHostedSwitch = false
@@ -485,9 +495,22 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings-model-provider")
                     .disabled(coordinator.isRunning)
+                    rolePicker(.voice, label: "Voice call model", identifier: "settings-voice-model")
+                    rolePicker(.vocabulary, label: "Vocabulary meaning model", identifier: "settings-vocabulary-model")
                 } header: { Text(UI("AI model")) } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(UI(coordinator.isRunning ? "End this conversation before changing your model or API key." : "Choose your model provider, chat model and API key."))
+                        if coordinator.isRunning {
+                            Text(UI("End this conversation before changing your model or API key."))
+                        } else if coordinator.conversationProvider == .hosted {
+                            Text(UI("Saved voice and vocabulary models apply when using your own API key."))
+                        } else {
+                            if let voice = coordinator.modelReadiness(for: .voice) {
+                                Text(UI("Voice call model") + " · " + UI(voice))
+                            }
+                            if let vocabulary = coordinator.modelReadiness(for: .vocabulary), vocabulary != coordinator.modelReadiness(for: .voice) {
+                                Text(UI("Vocabulary meaning model") + " · " + UI(vocabulary))
+                            }
+                        }
                         if let failure = coordinator.personalKeyFailure {
                             Text(UI(failure.kind.settingsTitle)).accessibilityIdentifier("model-provider-issue")
                         }
@@ -569,7 +592,7 @@ struct SettingsView: View {
                     Button {
                         showingAIProcessing = true
                     } label: {
-                        LabeledContent(UI("AI processing"), value: UI(coordinator.hasAIConsent ? "Allowed" : "Off"))
+                        LabeledContent(UI("AI processing"), value: UI(coordinator.hasAnyAIConsent ? "Allowed" : "Off"))
                     }.accessibilityIdentifier("settings-ai-processing")
                     PublicInformationLink(page: .privacy)
                         .accessibilityIdentifier("settings-privacy-policy")
@@ -596,7 +619,6 @@ struct SettingsView: View {
         }
         .preferredColorScheme(InterfacePreferences.shared.colorScheme)
         .sheet(isPresented: $showingKey, onDismiss: {
-            hasKey = Self.initialHasKey(configuration: coordinator.modelConfiguration)
             if coordinator.requestHostedSwitch && hostedAvailable {
                 coordinator.requestHostedSwitch = false
                 showingHostedSwitch = true
@@ -613,24 +635,34 @@ struct SettingsView: View {
         .confirmationDialog(UI("Use your API key?"), isPresented: $confirmingPersonalKey, titleVisibility: .visible) {
             Button(UI("Use my key")) { coordinator.selectConversationProvider(.personalKey) }
             Button(UI("Cancel"), role: .cancel) {}
-        } message: { Text(UI("\(supplier) bills your account for usage. Tide minutes stay available if you switch back later.")) }
+        } message: { Text(UI("\(coordinator.voiceConfiguration.provider.displayName) bills your account for usage. Tide minutes stay available if you switch back later.")) }
         .task { if accountAvailable { account.refresh() } }
+    }
+    private func rolePicker(_ purpose: ModelPurpose, label: String, identifier: String) -> some View {
+        Picker(UI(label), selection: Binding(get: { coordinator.modelCatalog.selectedID(for: purpose) }, set: { id in
+            do { try coordinator.selectModel(id, for: purpose) }
+            catch { coordinator.error = error.localizedDescription }
+        })) {
+            Text(UI("Follow current model") + " · " + modelChoiceLabel(coordinator.modelConfiguration)).tag(nil as UUID?)
+            ForEach(coordinator.modelCatalog.profiles) { profile in
+                Text(modelChoiceLabel(profile.configuration)).tag(Optional(profile.id))
+            }
+            if let id = coordinator.modelCatalog.selectedID(for: purpose),
+               !coordinator.modelCatalog.profiles.contains(where: { $0.id == id }) {
+                Text(UI("Unavailable model")).tag(Optional(id))
+            }
+        }
+        .pickerStyle(.menu)
+        .disabled(coordinator.isRunning)
+        .accessibilityIdentifier(identifier)
     }
     private func chooseProvider(_ provider: ConversationProvider) {
         guard !coordinator.isRunning, provider != coordinator.conversationProvider else { return }
         if provider == .hosted && hostedAvailable { showingHostedSwitch = true }
-        else if hasKey { confirmingPersonalKey = true }
-        else { showingKey = true }
+        else if coordinator.hasVoiceKey { confirmingPersonalKey = true }
+        else { coordinator.modelEditorFocus = .voice; showingKey = true }
     }
-    private static func initialHasKey(configuration: ProviderConfiguration? = nil) -> Bool {
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("--preview") {
-            return ProcessInfo.processInfo.arguments.contains("--preview-key") &&
-                (configuration?.provider ?? .openAI) == .openAI
-        }
-        #endif
-        return CredentialStore.hasKey(configuration: configuration ?? ModelSettings.load())
-    }
+
 }
 
 private extension ProviderFailureKind {
@@ -683,7 +715,7 @@ private struct HostedAccessSwitchView: View {
                     else { Text(UI("Couldn’t check your minutes. Try again.")) }
                     if failed { Text(UI("Your minutes changed. Check again before switching.")).foregroundStyle(TideEnglishColor.secondary) }
                     if !checking && available == nil { Button(UI("Try again")) { Task { await check() } } }
-                } header: { Text(UI("Tide minutes")) } footer: { Text(UI("Your saved \(coordinator.modelConfiguration.provider.displayName) key will remain on this iPhone. Switching changes the next conversation only.")) }
+                } header: { Text(UI("Tide minutes")) } footer: { Text(UI("Your saved \(coordinator.voiceConfiguration.provider.displayName) key will remain on this iPhone. Switching changes the next conversation only.")) }
                 if let available, available.canStart, !checking {
                     Section {
                         Button(UI("Use Tide minutes")) {
@@ -793,9 +825,9 @@ private struct AboutTideEnglishView: View {
             }
             Section {
                 if hostedAvailable {
-                    Text(UI("Tide minutes send audio and selected text through Tide’s server to OpenAI. With your own key, selected data goes directly to \(coordinator.modelConfiguration.provider.displayName). Raw audio is not saved by Tide."))
+                    Text(UI("Tide minutes send audio and selected text through Tide’s server to OpenAI. With your own key, selected data goes directly to \(coordinator.voiceConfiguration.provider.displayName). Raw audio is not saved by Tide."))
                 } else {
-                    Text(UI("With your own key, selected conversation data goes directly to \(coordinator.modelConfiguration.provider.displayName). Voice processing depends on the selected provider. Raw audio is not saved by \(AppBrand.name)."))
+                    Text(UI("With your own key, selected conversation data goes directly to \(coordinator.voiceConfiguration.provider.displayName). Voice processing depends on the selected provider. Raw audio is not saved by \(AppBrand.name)."))
                 }
             }
         }.scrollContentBackground(.hidden).background(TideEnglishColor.cream).navigationTitle(UI("About \(AppBrand.name)"))

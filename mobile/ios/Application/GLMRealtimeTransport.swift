@@ -46,9 +46,9 @@ import TideEnglishCore
         let token = UUID(); attempt = token
         do {
             let configuration = try api.modelPolicy.requireChat(api.configuration)
-            guard configuration.provider == .glm, api.canProcessAI() else { throw TransportError.service(.invalidRequest) }
+            guard configuration.provider == .glm, api.canProcessNative() else { throw TransportError.service(.invalidRequest) }
             guard api.modelPolicy.permitsNative(configuration) else { throw CapabilityError.denied }
-            canProcess = { [weak api] in api?.canProcessAI() == true && api?.configuration == configuration }
+            canProcess = { [weak api] in api?.canProcessNative() == true }
             state = GLMRealtimeProtocol(instructions: instructions)
             let update = try GLMRealtimeProtocol.configuration(instructions: instructions)
             startupHistory = try GLMRealtimeProtocol.historyCommands(history)

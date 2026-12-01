@@ -358,7 +358,9 @@ struct TalkView: View {
                 .accessibilityIdentifier("meaning-caption")
             if let error = coordinator.meaningError {
                 Text(UI(error)).foregroundStyle(TideEnglishColor.secondary).accessibilityIdentifier("meaning-error")
-                if coordinator.canRetryMeaning {
+                if !coordinator.hasAIConsent(for: .vocabulary) {
+                    Button(UI("Allow AI definitions")) { coordinator.requestVocabularyConsent() }
+                } else if coordinator.canRetryMeaning {
                     Button(UI("Try meaning again")) { coordinator.retryMeaning() }
                 }
             }
@@ -430,6 +432,7 @@ struct LookupView: View {
     let coordinator: ConversationCoordinator
     @State private var explanation: String?
     @State private var error: String?
+    @State private var consent = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -438,7 +441,11 @@ struct LookupView: View {
                 if coordinator.language.id == "zh" { PinyinHelp(text: item.word) }
                 Text(item.sentence).font(.title3).foregroundStyle(TideEnglishColor.secondary)
                 if let explanation { Text(explanation).font(.body).textSelection(.enabled) }
-                else if let error { Text(UI(error)).foregroundStyle(TideEnglishColor.secondary) }
+                else if let failure = coordinator.modelReadiness(for: .vocabulary) {
+                    Text(UI(failure)).foregroundStyle(TideEnglishColor.secondary)
+                } else if !coordinator.hasAIConsent(for: .vocabulary) {
+                    Button(UI("Allow AI definitions")) { consent = true }
+                } else if let error { Text(UI(error)).foregroundStyle(TideEnglishColor.secondary) }
                 else { ProgressView(UI("Finding the meaning…")) }
                 SaveExpressionButton(coordinator: coordinator, expression: SavedExpression(languageID: coordinator.language.id,
                     text: item.word, meaning: explanation ?? "", context: item.sentence))
@@ -447,15 +454,25 @@ struct LookupView: View {
             }.background(TideEnglishColor.cream)
                 .navigationTitle(UI("A little meaning")).navigationBarTitleDisplayMode(.inline)
         }.presentationDetents([.medium, .large])
-            .task {
+            .sheet(isPresented: $consent) {
+                AIConsentView(summary: coordinator.providerConsentSummary(for: .vocabulary), agree: {
+                    coordinator.acceptAIConsent(for: .vocabulary)
+                    consent = false
+                }, decline: { consent = false })
+            }
+            .task(id: coordinator.vocabularyRouteRevision.uuidString + String(coordinator.hasAIConsent(for: .vocabulary))) {
+                explanation = nil
+                error = nil
                 #if DEBUG && targetEnvironment(simulator)
                 if ScreenshotPreview.screen == .meaning {
                     explanation = "The relaxed conversation that continues after a meal, when nobody is in a hurry to leave."
                     return
                 }
                 #endif
+                guard coordinator.hasAIConsent(for: .vocabulary), coordinator.modelReadiness(for: .vocabulary) == nil else { return }
                 do { explanation = try await coordinator.lookup(word: item.word, sentence: item.sentence) }
-                catch { self.error = error.localizedDescription }
+                catch is CancellationError { }
+                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
     }
 }

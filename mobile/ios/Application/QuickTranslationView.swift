@@ -20,10 +20,9 @@ struct QuickTranslationView: View {
         _translator = State(initialValue: QuickTranslationController { try await coordinator.quickTranslate($0) })
     }
     private var request: QuickTranslationRequest { .init(text: input, sourceLanguage: source, targetLanguage: target) }
-    private var allowed: Bool { coordinator.hasAIConsent && coordinator.conversationProvider == .personalKey && !coordinator.isRunning }
+    private var allowed: Bool { coordinator.hasAIConsent(for: .vocabulary) && coordinator.conversationProvider == .personalKey && !coordinator.isRunning }
     private var context: String {
-        [coordinator.language.id, coordinator.modelConfiguration.provider.rawValue, coordinator.modelConfiguration.model,
-         coordinator.modelConfiguration.baseURL, coordinator.conversationProvider.rawValue, allowed ? "ready" : "paused"].joined(separator: "\n")
+        [coordinator.language.id, coordinator.vocabularyRouteRevision.uuidString, allowed ? "ready" : "paused"].joined(separator: "\n")
     }
 
     var body: some View {
@@ -89,11 +88,13 @@ struct QuickTranslationView: View {
                     }.buttonStyle(.borderedProminent).tint(TideEnglishColor.accent).foregroundStyle(TideEnglishColor.onAccent)
                         .disabled(!allowed || !request.isValid || translator.isLoading).accessibilityIdentifier("translation-submit")
                 }.font(.subheadline)
-                if !coordinator.hasAIConsent {
+                if let failure = coordinator.modelReadiness(for: .vocabulary) {
+                    Text(UI(failure)).font(.caption).foregroundStyle(TideEnglishColor.secondary)
+                } else if !coordinator.hasAIConsent(for: .vocabulary) {
                     Button(UI("Allow AI translation")) { coordinator.requestVocabularyConsent() }.font(.footnote).frame(minHeight: 44)
                 } else {
                     Text(UI(coordinator.isRunning ? "End the conversation to use quick translation." :
-                        coordinator.conversationProvider == .personalKey ? "Uses your selected model and API key." : "Choose your own API key in Settings to translate."))
+                        coordinator.conversationProvider == .personalKey ? "Uses the vocabulary meaning model and its API key." : "Choose your own API key in Settings to translate."))
                         .font(.caption).foregroundStyle(TideEnglishColor.secondary)
                 }
             }
