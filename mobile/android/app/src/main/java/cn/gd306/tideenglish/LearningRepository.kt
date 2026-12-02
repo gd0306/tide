@@ -133,6 +133,7 @@ internal class LearningWriteQueue(
     private val write: suspend (LearningSnapshot) -> Unit,
     private val writeCritical: (LearningSnapshot) -> Unit,
     private val onError: (Exception) -> Unit,
+    private val onPersisted: (LearningSnapshot) -> Unit = {},
 ) {
     private data class Request(val snapshot: LearningSnapshot?, val completion: CompletableDeferred<Unit>? = null,
         val importData: String? = null, val mutation: ((LearningSnapshot) -> LearningSnapshot)? = null,
@@ -157,6 +158,7 @@ internal class LearningWriteQueue(
                     val candidate = if (request.importData != null) importSnapshot(current(), request.importData, writeCritical)
                         else requireNotNull(request.mutation)(current()).also(writeCritical)
                     publish(candidate)
+                    onPersisted(candidate)
                     request.onCommit?.invoke()
                     request.completion?.complete(Unit)
                     pending.forEach { it.completion?.complete(Unit) }
@@ -165,7 +167,12 @@ internal class LearningWriteQueue(
                     if (pending.isNotEmpty()) {
                         // A pending snapshot may predate a successful earlier barrier. Its
                         // ordinary changes are already in current(), which also has that commit.
-                        try { writeCritical(current()); pending.forEach { it.completion?.complete(Unit) } }
+                        try {
+                            val snapshot = current()
+                            writeCritical(snapshot)
+                            onPersisted(snapshot)
+                            pending.forEach { it.completion?.complete(Unit) }
+                        }
                         catch (failure: Exception) { pending.forEach { it.completion?.completeExceptionally(failure) } }
                     }
                 }
@@ -180,7 +187,9 @@ internal class LearningWriteQueue(
                     next.completion?.let(completions::add)
                 }
                 try {
-                    write(requireNotNull(latest.snapshot))
+                    val snapshot = requireNotNull(latest.snapshot)
+                    write(snapshot)
+                    onPersisted(snapshot)
                     completions.forEach { it.complete(Unit) }
                 } catch (error: Exception) {
                     completions.forEach { it.completeExceptionally(error) }

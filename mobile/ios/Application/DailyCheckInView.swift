@@ -13,12 +13,15 @@ struct DailyCheckInView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: activeCall == nil ? 15 : 1)) { timeline in
             let calendar = DailyCheckIn.localCalendar
-            let checkIn = DailyCheckIn(records: records, activeCall: activeCall, now: timeline.date, calendar: calendar)
+            let checkIn = DailyCheckIn(records: records, now: timeline.date, calendar: calendar)
+            let liveSeconds = activeCall.map { call in
+                DailyCheckIn(records: records, activeCall: call, now: timeline.date, calendar: calendar).seconds(on: checkIn.today)
+            } ?? checkIn.seconds(on: checkIn.today)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(UI("Daily check-in")).font(.system(.largeTitle, design: .serif, weight: .semibold))
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("check-in-title")
-                    progressCard(checkIn)
+                    progressCard(checkIn, seconds: liveSeconds)
                     monthCalendar(checkIn, calendar: calendar)
                 }
                 .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 24)
@@ -28,8 +31,7 @@ struct DailyCheckInView: View {
         }
     }
 
-    private func progressCard(_ checkIn: DailyCheckIn) -> some View {
-        let seconds = checkIn.seconds(on: checkIn.today)
+    private func progressCard(_ checkIn: DailyCheckIn, seconds: Int) -> some View {
         let done = checkIn.completed(on: checkIn.today)
         let fraction = min(1, Double(seconds) / Double(DailyCheckIn.goal))
         return VStack(alignment: .leading, spacing: 16) {
@@ -66,9 +68,15 @@ struct DailyCheckInView: View {
             Text(UI(done ? "Checked in today" : "Today’s call time")).font(.subheadline.weight(.semibold))
             Text("\(clock(seconds)) / 5:00").font(.system(.title2, design: .monospaced, weight: .semibold))
                 .accessibilityIdentifier("check-in-progress")
-            Text(done ? UI("Daily goal reached") : "\(clock(DailyCheckIn.goal - seconds)) \(UI("left to check in"))")
+            Text(progressMessage(seconds, done: done))
                 .font(.footnote).foregroundStyle(TideEnglishColor.onAccent.opacity(0.88))
         }.fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func progressMessage(_ seconds: Int, done: Bool) -> String {
+        if done { return UI("Daily goal reached") }
+        if seconds >= DailyCheckIn.goal { return UI("Saving check-in…") }
+        return "\(clock(DailyCheckIn.goal - seconds)) \(UI("left to check in"))"
     }
 
     private func stamp(_ fraction: Double, done: Bool) -> some View {

@@ -34,7 +34,7 @@ struct RootView: View {
                 }
             } }
             Tab(UI("Check-in"), systemImage: "calendar", value: 3) { shell {
-                DailyCheckInView(records: coordinator.store.archive.sessions,
+                DailyCheckInView(records: coordinator.store.checkInRecords,
                                  activeCall: coordinator.activeCheckInCall) { tab = 0 }
             } }
         }

@@ -201,7 +201,7 @@ fun TideEnglishApp(
                             2 -> WordsScreen(vm, onRehearse = { beginPractice(PracticeIntent.Rehearsal(it)) },
                                 onReviewConsent = { askConsent(ModelPurpose.VOCABULARY) },
                                 onCheckCorrection = { withConsent(CloudAction.RequestCorrection(it)) })
-                            3 -> DailyCheckInScreen(vm.archive.sessions, vm.activeCheckInCall) { tab = 0 }
+                            3 -> DailyCheckInScreen(vm.checkInRecords, vm.activeCheckInCall) { tab = 0 }
                         }
                     }
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(108.dp)

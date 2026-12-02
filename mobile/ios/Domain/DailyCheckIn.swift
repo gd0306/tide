@@ -101,6 +101,7 @@ public struct DailyCheckInCheckpoint {
             goalAt = remaining > 0 ? anchor.addingTimeInterval(remaining) : nil
         }
         let savedThrough = call.voiceCountedThrough ?? connected
-        return now.timeIntervalSince(savedThrough) >= 15 || (goalAt.map { savedThrough < $0 && now >= $0 } ?? false)
+        return savedThrough < today || now.timeIntervalSince(savedThrough) >= 15 ||
+            (goalAt.map { savedThrough < $0 && now >= $0 } ?? false)
     }
 }

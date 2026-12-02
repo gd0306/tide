@@ -95,15 +95,16 @@ class DailyCheckInCheckpoint {
     fun needsSave(call: SessionRecord, records: List<SessionRecord>, now: Double, zone: ZoneId): Boolean {
         val connected = call.voiceConnectedAt ?: return false
         val today = Instant.ofEpochSecond(floor(now + APPLE_EPOCH_UNIX_SECONDS).toLong()).atZone(zone).toLocalDate()
+        val midnight = today.atStartOfDay(zone).toEpochSecond() - APPLE_EPOCH_UNIX_SECONDS
         if (day != today) {
             day = today
-            val midnight = today.atStartOfDay(zone).toEpochSecond() - APPLE_EPOCH_UNIX_SECONDS
             val anchor = maxOf(midnight, connected)
             val history = DailyCheckIn(records, now = anchor, zone = zone)
             val remaining = DailyCheckIn.GOAL - history.exactSeconds(today)
             goalAt = if (remaining > 0) anchor + remaining else null
         }
         val savedThrough = call.voiceCountedThrough ?: connected
-        return now - savedThrough >= 15 || goalAt?.let { savedThrough < it && now >= it } == true
+        return savedThrough < midnight || now - savedThrough >= 15 ||
+            goalAt?.let { savedThrough < it && now >= it } == true
     }
 }

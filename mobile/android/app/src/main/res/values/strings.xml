@@ -342,6 +342,7 @@
     <string name="check_in_today_done">Checked in today</string>
     <string name="check_in_today_time">Today’s call time</string>
     <string name="check_in_goal_reached">Daily goal reached</string>
+    <string name="check_in_saving">Saving check-in…</string>
     <string name="check_in_remaining">%1$s left to check in</string>
     <string name="check_in_streak">Current streak · %1$d</string>
     <string name="check_in_return_call">Return to call</string>

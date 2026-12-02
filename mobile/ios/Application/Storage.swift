@@ -12,6 +12,7 @@ import TideEnglishCore
 
 @MainActor @Observable final class LearningStore {
     private(set) var archive = Archive() { didSet { projectionRevision &+= 1 } }
+    private(set) var checkInRecords: [SessionRecord] = []
     @ObservationIgnored private var projectionRevision = 0
     @ObservationIgnored private var cachedProjection: (Int, LearnerState)?
     private(set) var finalAssessmentTickets: [FinalAssessmentTicket] = []
@@ -199,6 +200,7 @@ import TideEnglishCore
             catch { document.payload = previous; throw error }
         }
         archive = transaction.archive
+        checkInRecords = archive.sessions
         error = nil
         onVocabularyContextChange?()
     }
@@ -230,6 +232,7 @@ import TideEnglishCore
         do { try container.mainContext.save() }
         catch { document.payload = previous; throw error }
         archive = candidate; finalAssessmentTickets = tickets; error = nil
+        checkInRecords = candidate.sessions
         onVocabularyContextChange?()
     }
     func saveForFinalAssessment(_ session: SessionRecord, provider: String) throws {
@@ -257,7 +260,12 @@ import TideEnglishCore
     }
     private func persist() {
         onVocabularyContextChange?()
-        do { document.payload = try storedPayload(archiveData: archive.encoded(), tickets: finalAssessmentTickets); try container.mainContext.save(); error = nil }
+        do {
+            document.payload = try storedPayload(archiveData: archive.encoded(), tickets: finalAssessmentTickets)
+            try container.mainContext.save()
+            checkInRecords = archive.sessions
+            error = nil
+        }
         catch { self.error = "Tide couldn’t save your progress. Please export a backup and try again." }
     }
 }

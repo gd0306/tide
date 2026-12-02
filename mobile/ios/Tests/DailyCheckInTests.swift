@@ -74,4 +74,17 @@ final class DailyCheckInTests: XCTestCase {
         let progress = DailyCheckIn(records: records, now: midnight.addingTimeInterval(60_000), calendar: calendar)
         XCTAssertEqual(progress.seconds(on: midnight), 300)
     }
+
+    func testCheckpointSavesYesterdayOnFirstTickAfterMidnight() {
+        var live = call(start: -300.5, end: 0)
+        live.endedAt = nil
+        live.voiceCountedThrough = midnight.addingTimeInterval(-0.6)
+        var checkpoint = DailyCheckInCheckpoint()
+        XCTAssertFalse(checkpoint.needsSave(live, records: [live], now: midnight.addingTimeInterval(-0.6), calendar: calendar))
+        XCTAssertTrue(checkpoint.needsSave(live, records: [live], now: midnight.addingTimeInterval(0.4), calendar: calendar))
+        live.voiceCountedThrough = midnight.addingTimeInterval(0.4)
+        let checkIn = DailyCheckIn(records: [live], now: midnight.addingTimeInterval(30), calendar: calendar)
+        XCTAssertTrue(checkIn.completed(on: midnight.addingTimeInterval(-1)))
+        XCTAssertFalse(checkIn.completed(on: midnight))
+    }
 }

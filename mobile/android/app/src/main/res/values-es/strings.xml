@@ -342,6 +342,7 @@
     <string name="check_in_today_done">Meta de hoy cumplida</string>
     <string name="check_in_today_time">Tiempo de llamada de hoy</string>
     <string name="check_in_goal_reached">Meta diaria alcanzada</string>
+    <string name="check_in_saving">Guardando el registro…</string>
     <string name="check_in_remaining">Faltan %1$s para la meta</string>
     <string name="check_in_streak">Días seguidos · %1$d</string>
     <string name="check_in_return_call">Volver a la llamada</string>

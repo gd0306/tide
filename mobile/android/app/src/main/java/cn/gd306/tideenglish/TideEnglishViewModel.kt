@@ -117,6 +117,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     // Keep intent, not an Activity-capturing callback, while the learner reviews consent.
     internal var pendingCloudAction: CloudAction? = null
     var archive by mutableStateOf(Archive()); private set
+    var checkInRecords by mutableStateOf<List<SessionRecord>>(emptyList()); private set
     var loadingHistory by mutableStateOf(true); private set
     var session by mutableStateOf<SessionRecord?>(null); private set
     private var trackingCheckInCall by mutableStateOf(false)
@@ -305,7 +306,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private val writes = LearningWriteQueue(viewModelScope, ::persistenceSnapshot,
         { archive = it.archive; finalAssessmentTickets = it.finalAssessments }, { isRunning },
         { snapshot -> withContext(Dispatchers.IO) { repository.save(snapshot) } }, repository::save,
-        { presentError(localizedContext().getString(R.string.error_save_progress_failed)) })
+        { presentError(localizedContext().getString(R.string.error_save_progress_failed)) },
+        onPersisted = { checkInRecords = it.archive.sessions })
     internal var storageReady by mutableStateOf(false); private set
     internal var canRecoverOriginal by mutableStateOf(false); private set
     private var finalAssessmentTickets: List<FinalAssessmentTicket> = emptyList()
@@ -2163,6 +2165,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                 credentialScopes = withContext(Dispatchers.IO) { readCredentialScopes(modelRouting) }
                 val keyPresent = hasModelKey(modelConfiguration)
                 archive = snapshot.archive
+                checkInRecords = snapshot.archive.sessions
                 if (!providerConsent.contains("recipients.v1")) {
                     val oldConsent = providerConsent.getString("accepted", null)
                     val legacy = modelRouting.profiles.firstOrNull { it.id == "legacy" }

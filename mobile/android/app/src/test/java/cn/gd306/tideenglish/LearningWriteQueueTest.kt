@@ -55,6 +55,23 @@ class LearningWriteQueueTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun persistedObserverOnlySeesCompletedWrites() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val saved = mutableListOf<LearningSnapshot>()
+        val initial = LearningSnapshot(Archive())
+        val checkpoint = initial.copy(archive = Archive(sessions = mutableListOf(
+            SessionRecord(voiceConnectedAt = 1.0, voiceCountedThrough = 301.0),
+        )))
+        val queue = LearningWriteQueue(backgroundScope, { initial }, {}, { false },
+            { gate.await() }, {}, {}, onPersisted = { saved += it })
+        queue.persist(checkpoint)
+        runCurrent()
+        assertTrue(saved.isEmpty())
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(checkpoint), saved)
+    }
+
     @Test fun importBarrierAbsorbsOldQueuedSnapshots() = runTest {
         val gate = CompletableDeferred<Unit>()
         var current = LearningSnapshot(Archive())

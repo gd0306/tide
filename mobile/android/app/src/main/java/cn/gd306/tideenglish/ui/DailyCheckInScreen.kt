@@ -55,7 +55,10 @@ internal fun DailyCheckInScreen(records: List<SessionRecord>, activeCall: Sessio
         }
     }
     val zone = ZoneId.systemDefault()
-    val checkIn = remember(records, activeCall, now, zone) { DailyCheckIn(records, activeCall, now, zone) }
+    val checkIn = remember(records, now, zone) { DailyCheckIn(records, now = now, zone = zone) }
+    val liveSeconds = remember(records, activeCall, now, zone) {
+        activeCall?.let { DailyCheckIn(records, it, now, zone).seconds(checkIn.today) } ?: checkIn.seconds(checkIn.today)
+    }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 540.dp).fillMaxSize().verticalScroll(rememberScrollState())
@@ -63,15 +66,14 @@ internal fun DailyCheckInScreen(records: List<SessionRecord>, activeCall: Sessio
             verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Text(stringResource(R.string.check_in_title), style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.testTag("check-in-title").semantics { heading() })
-            CheckInProgress(checkIn, activeCall != null, openTalk)
+            CheckInProgress(checkIn, liveSeconds, activeCall != null, openTalk)
             CheckInCalendar(checkIn)
         }
     }
 }
 
 @Composable
-private fun CheckInProgress(checkIn: DailyCheckIn, inCall: Boolean, openTalk: () -> Unit) {
-    val seconds = checkIn.seconds(checkIn.today)
+private fun CheckInProgress(checkIn: DailyCheckIn, seconds: Int, inCall: Boolean, openTalk: () -> Unit) {
     val done = checkIn.completed(checkIn.today)
     val foreground = MaterialTheme.colorScheme.onPrimary
     val accent = TideEnglishColors.Orange
@@ -84,8 +86,11 @@ private fun CheckInProgress(checkIn: DailyCheckIn, inCall: Boolean, openTalk: ()
                     style = MaterialTheme.typography.titleSmall, color = foreground)
                 Text("${clock(seconds)} / 5:00", style = MaterialTheme.typography.headlineMedium,
                     color = foreground, modifier = Modifier.testTag("check-in-progress"))
-                Text(if (done) stringResource(R.string.check_in_goal_reached)
-                    else stringResource(R.string.check_in_remaining, clock(DailyCheckIn.GOAL - seconds)),
+                Text(when {
+                    done -> stringResource(R.string.check_in_goal_reached)
+                    seconds >= DailyCheckIn.GOAL -> stringResource(R.string.check_in_saving)
+                    else -> stringResource(R.string.check_in_remaining, clock(DailyCheckIn.GOAL - seconds))
+                },
                     style = MaterialTheme.typography.bodySmall, color = foreground)
             }
             Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {

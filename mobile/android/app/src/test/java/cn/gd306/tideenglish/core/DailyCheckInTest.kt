@@ -57,4 +57,15 @@ class DailyCheckInTest {
         val progress = DailyCheckIn(records, now = midnight + 60_000, zone = ZoneOffset.UTC)
         assertEquals(300, progress.seconds(day))
     }
+
+    @Test fun checkpointSavesYesterdayOnFirstTickAfterMidnight() {
+        val live = call(-300.5, 0.0).copy(endedAt = null, voiceCountedThrough = midnight - 0.6)
+        val checkpoint = DailyCheckInCheckpoint()
+        assertFalse(checkpoint.needsSave(live, listOf(live), midnight - 0.6, ZoneOffset.UTC))
+        assertTrue(checkpoint.needsSave(live, listOf(live), midnight + 0.4, ZoneOffset.UTC))
+        val recorded = listOf(live.copy(voiceCountedThrough = midnight + 0.4))
+        val checkIn = DailyCheckIn(recorded, now = midnight + 30, zone = ZoneOffset.UTC)
+        assertTrue(checkIn.completed(day.minusDays(1)))
+        assertFalse(checkIn.completed(day))
+    }
 }

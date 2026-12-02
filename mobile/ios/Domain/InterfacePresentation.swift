@@ -59,6 +59,7 @@ public enum InterfaceText {
         "Today’s call time": "今日通话",
         "Checked in today": "今日已打卡",
         "Daily goal reached": "已达成今日目标",
+        "Saving check-in…": "正在保存打卡…",
         "left to check in": "后达成今日打卡",
         "Current streak": "连续打卡天数",
         "Go to Talk": "去通话",
