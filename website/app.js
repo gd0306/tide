@@ -7,6 +7,7 @@ const translations = {
     navThemes: { zh: "主题", en: "Themes" },
     navArchitecture: { zh: "架构", en: "Architecture" },
     navInstall: { zh: "安装", en: "Install" },
+    navFeedback: { zh: "意见反馈", en: "Feedback" },
     navCta: { zh: "开始使用", en: "Get Started" },
     announcement: {
         zh: "✦ 潮语 Tide · iOS 26.1+ (SwiftUI) 与 Android 8.0+ (Compose)",
@@ -17,8 +18,8 @@ const translations = {
         en: "Speak naturally.\nLearn by talking."
     },
     heroDesc: {
-        zh: "实时双语语音对话、情境查词与即时翻译。\n自带模型 API Key，学习记录完全留在本地设备。",
-        en: "Real-time bilingual voice conversations, contextual word lookup, and instant translation. Bring your own API key—100% local-first."
+        zh: "实时双语语音对话、当场纠错重说与按用途选模型。\n自带 API Key，所有学习记录与纠错本完全留在本地设备。",
+        en: "Real-time bilingual voice dialogue, guided in-conversation repair, and purpose-based model routing. Bring your own API key—100% local-first."
     },
     heroPrimaryCta: { zh: "AI Agent 一键安装", en: "Install via AI Agent" },
     heroSecondaryCta: { zh: "浏览 GitHub 源码", en: "View on GitHub" },
@@ -30,8 +31,8 @@ const translations = {
     tabThemes: { zh: "主题网格", en: "Topics" },
     tabWords: { zh: "词汇速译", en: "Words" },
     captionTalk: {
-        zh: "11 种语言双语字幕，支持实时语音与温和纠错。",
-        en: "Bilingual captions across 11 languages with live voice and gentle corrections."
+        zh: "11 种语言双语字幕，发现明确错误自动示范并邀请当场重说。",
+        en: "Bilingual captions across 11 languages with live voice and guided in-dialogue correction."
     },
     captionThemes: {
         zh: "紧凑的日常话题网格，一键开启贴近生活的沉浸对话。",
@@ -46,42 +47,88 @@ const translations = {
         en: "Immersion first.\nEvery conversation builds fluency."
     },
     expSubtitle: {
-        zh: "从原生低延迟语音流到端侧智能降级，从语境查词到无感生词复习，一切围绕自然交流设计。",
-        en: "From native low-latency audio streaming to graceful on-device fallbacks, every detail keeps you in the flow."
+        zh: "从原生低延迟语音流到当场纠错重说闭环，从多模型按用途协同到每日五分钟复习，一切围绕自然交流设计。",
+        en: "From native low-latency audio streaming to contextual correction rehearsal and purpose-routed models, every detail keeps you in the flow."
     },
     bento1Eyebrow: { zh: "VOICE & DIALOGUE", en: "VOICE & DIALOGUE" },
     bento1Title: {
-        zh: "原生实时语音，\n全模型智能衔接。",
-        en: "Native real-time voice,\nuniversal model fallback."
+        zh: "原生实时语音，\n按需切换设备语音路径。",
+        en: "Native real-time voice,\nor on-device voice on demand."
     },
     bento1Desc: {
-        zh: "接入 OpenAI WebRTC 与 GLM / Gemini WebSocket 原生实时音频流；切换至 DeepSeek 或自定义纯文本端点时，自动衔接端侧语音识别、文本模型与离线 TTS 朗读。",
-        en: "Connect via native OpenAI WebRTC and GLM/Gemini WebSockets, or seamlessly fall back to on-device speech recognition, text LLMs, and offline TTS for DeepSeek and custom endpoints."
+        zh: "接入 OpenAI WebRTC 与 GLM / Gemini WebSocket 原生实时音频流并清晰保持转写回合边界；使用 DeepSeek、自定义端点或希望精确指定文本模型通话时，可切换至「设备语音识别 + 文本模型 + 离线 TTS」。",
+        en: "Stream native OpenAI WebRTC and GLM/Gemini WebSockets with clean turn boundaries, or switch to on-device speech recognition, your chosen text model, and offline TTS for DeepSeek, custom endpoints, or exact text-model voice calls."
     },
     bento1Li1: {
-        zh: "学习语言与释义母语独立解耦，支持 11 种语言双语字幕。",
-        en: "Learning and explanation languages are decoupled across 11 languages."
+        zh: "学习语言与释义母语独立解耦，支持 11 种语言双语字幕与历史双语搜索。",
+        en: "Decoupled learning & explanation languages across 11 languages, plus bilingual history search."
     },
     bento1Li2: {
-        zh: "支持自由调整回复停顿时长，轻触对话中的单词即可即时查义。",
-        en: "Configurable pause tiers before replies, plus one-tap contextual word lookup."
+        zh: "设备语音支持 5 / 10 / 20 / 30 秒四档接话等待，思考停顿不再被抢答打断。",
+        en: "Configurable 5 / 10 / 20 / 30s pause tiers for device voice so thinking pauses aren't cut short."
     },
     bento1Li3: {
-        zh: "随时可切换键盘输入，弱网或静音场景同样保持流畅节奏。",
-        en: "Keyboard input is always one tap away in quiet rooms or weak networks."
+        zh: "轻触对话中任意单词即时查义，随时切换键盘打字保持交流流畅。",
+        en: "One-tap contextual word lookup and instant keyboard fallback in quiet spaces."
     },
     haloSpeaking: { zh: "潮语正在回应 · 声波演示", en: "Tide is speaking · Halo preview" },
     haloListening: { zh: "正在聆听你的发音 · 声波演示", en: "Listening to your voice · Halo preview" },
     haloIdle: { zh: "安静等待中 · 声波演示", en: "Standing by · Halo preview" },
     haloBtn: { zh: "切换状态", en: "Cycle state" },
     themesAlt: { zh: "潮语对话主题网格界面", en: "Tide compact conversation theme grid" },
+    repairEyebrow: { zh: "REPAIR & PRACTICE", en: "REPAIR & PRACTICE" },
+    repairTitle: {
+        zh: "当场纠错重说，\n带着语境存入纠错本。",
+        en: "Repair mistakes in the moment.\nKeep the context to review."
+    },
+    repairDesc: {
+        zh: "不再只是聊完就忘。对话中出现明确的语法或用词错误时，潮语每轮最多聚焦一处给出示范并温和邀请你再说一次；可随时跳过继续原话题，也可以用等价正确表达通关。",
+        en: "When a clear grammar or word-choice slip happens, Tide focuses on at most one point per turn, models the natural phrasing, and invites you to try again—accepting equivalent correct phrasing or a one-tap skip."
+    },
+    repairLi1: {
+        zh: "纠错记录自动保留当时话题、相邻对话上下文与你的重说反馈，回顾时先看场景尝试再展答案。",
+        en: "Corrections auto-save with the topic, surrounding turns, and your retry feedback for recall-first review."
+    },
+    repairLi2: {
+        zh: "配合「今日五分钟练习」与「收藏表达」，把高频易错点和地道句式无缝接入日常复习。",
+        en: "Pairs with Daily 5-Minute Practice and Saved Expressions to turn daily slips into lasting habits."
+    },
+    repairLi3: {
+        zh: "严谨区分学习证据：当场跟读计作辅助练习（assisted），绝不虚高独立口语掌握度。",
+        en: "Honest mastery tracking: immediate retries count as assisted practice, never inflated independent recall."
+    },
+    repairTopic: { zh: "话题 · Weekend Travel", en: "Topic · Weekend Travel" },
+    repairTab0: { zh: "1. 纠正示范", en: "1. Model" },
+    repairTab1: { zh: "2. 当场重说", en: "2. Repeat" },
+    repairTab2: { zh: "3. 存入纠错本", en: "3. Saved" },
+    repairRoleYou: { zh: "你刚才说", en: "You said" },
+    repairRoleCoach: { zh: "潮语示范 · 每轮最多 1 处", en: "Tide model · max 1 per turn" },
+    repairStep0Note: {
+        zh: "描述昨天发生的事用一般过去时 went。试着自己再说一遍，或点「跳过，继续聊」。",
+        en: "Use the past tense “went” for yesterday. Try saying it again, or tap Skip to stay on topic."
+    },
+    repairRoleRetry: { zh: "你的当场重说（接受等价表达）", en: "Your retry (equivalent phrasing accepted)" },
+    repairRolePass: { zh: "判断通过 · 接回原话题", en: "Verified · back to conversation" },
+    repairStep1Note: {
+        zh: "动词时态已修正！最多两次温和提示，不逐字死扣；记作辅助练习（assisted），马上顺着京都抹茶继续聊。",
+        en: "Tense fixed! Up to two gentle hints with no rigid verbatim matching—logged as assisted practice before resuming."
+    },
+    repairSavedBadge: { zh: "已自动收录 · 当场练习", en: "Auto-saved · In-dialogue" },
+    repairContextChip: { zh: "含相邻 2 段上下文", en: "2 surrounding turns saved" },
+    repairStep2Prompt: {
+        zh: "复习提示：先看对话场景自行复述，再按需展开原句、解释与当时尝试。",
+        en: "Recall-first review: see the scenario first, attempt your answer, then reveal the original, notes, and retry."
+    },
+    repairActRecall: { zh: "场景回忆", en: "Recall prompt" },
+    repairActRehearse: { zh: "再次口语重练", en: "Rehearse aloud" },
+    repairActJump: { zh: "跳回原对话", en: "Jump to source" },
     bento2Eyebrow: { zh: "QUICK TRANSLATION", en: "QUICK TRANSLATION" },
     bento2Title: { zh: "词汇页即时翻译", en: "Inline Quick Translation" },
     bento2Desc: {
-        zh: "固定在词汇页顶部的紧凑查询栏，支持语言互换、复制、重试与停顿自动翻译（单次至多 2,000 字符），严格作为辅助参考，不干扰生词掌握度评分。",
-        en: "A compact translate bar pinned to the top of Words. Auto-translates after a pause (up to 2,000 chars) with swap, copy, and retry—never altering mastery scores."
+        zh: "固定在词汇页顶部的紧凑查询栏，支持语言互换、复制、重试与停顿自动翻译（单次至多 2,000 字符），可由独立的「词汇释义模型」高速响应，不干扰生词掌握度评分。",
+        en: "A compact translate bar pinned to the top of Words. Auto-translates after a pause (up to 2,000 chars) using your dedicated Vocabulary Model—never altering mastery scores."
     },
-    chip1: { zh: "停顿即译", en: "Auto on pause" },
+    chip1: { zh: "独立释义模型", en: "Dedicated vocab model" },
     chip2: { zh: "双向互换", en: "Language swap" },
     chip3: { zh: "零统计污染", en: "Stats isolated" },
     vocabAlt: { zh: "潮语生词本与即时翻译界面", en: "Tide vocabulary and inline quick translation" },
@@ -99,34 +146,34 @@ const translations = {
         en: "Warm spacing and ink contrast that keep focus on the conversation."
     },
     settingsAlt: { zh: "潮语模型与外观设置界面", en: "Tide model and appearance settings" },
-    bento4Eyebrow: { zh: "LOCAL-FIRST & BYOK", en: "LOCAL-FIRST & BYOK" },
+    bento4Eyebrow: { zh: "LOCAL-FIRST · MULTI-MODEL BYOK", en: "LOCAL-FIRST · MULTI-MODEL BYOK" },
     bento4Title: {
-        zh: "数据留在你的手里，\n密钥直连模型商。",
-        en: "Your data stays on device.\nKeys talk directly to models."
+        zh: "多模型按用途分工，\n数据与密钥留在手里。",
+        en: "Purpose-routed models.\nYour data and keys stay yours."
     },
     bento4Desc: {
-        zh: "潮语默认关闭所有应用内账户登录、云同步与托管内购，把控制权完整交还给学习者。",
-        en: "In-app accounts, cloud sync, and hosted billing stay disabled by default—putting learners completely in control."
+        zh: "同一配置入口保存多套服务商模型与自定义端点，默认关闭所有应用内账户登录、云同步与托管内购，把控制权完整交还给学习者。",
+        en: "Save multiple provider models and custom endpoints in one place. In-app accounts, cloud sync, and hosted billing stay disabled by default."
     },
-    pCard1Title: { zh: "🔑 自带密钥（BYOK）", en: "🔑 Bring Your Own Key" },
+    pCard1Title: { zh: "🎛️ 按用途选择模型", en: "🎛️ Purpose-Based Routing" },
     pCard1Desc: {
-        zh: "设备直连 OpenAI、DeepSeek、智谱 GLM、Google Gemini 或兼容端点，无第三方代理中转与额外加价。",
-        en: "Connect directly to OpenAI, DeepSeek, Zhipu GLM, Google Gemini, or any OpenAI-compatible endpoint with zero proxy lock-in."
+        zh: "分别指定「语音通话模型」与「词汇释义模型」（默认跟随当前模型），用强模型聊天、轻量模型秒速查词翻译，互不覆盖。",
+        en: "Assign separate Voice Call and Vocabulary models (or follow default) so chat and fast lookups use the right model without overwriting each other."
     },
-    pCard2Title: { zh: "🔒 本地沙箱隔离", en: "🔒 Sandboxed Key Storage" },
+    pCard2Title: { zh: "🔒 密钥与许可严格隔离", en: "🔒 Scoped Keys & Consent" },
     pCard2Desc: {
-        zh: "API Key 独立加密保存在系统钥匙串/安全存储，变更服务商或自定义地址需显式重新确认。",
-        en: "API keys are encrypted independently per provider in system secure storage; changing endpoints requires explicit consent."
+        zh: "API Key 按服务商/端点独立加密保存在系统安全存储；首次把某项用途交给新服务商前显式确认 AI 数据处理许可，不静默切流。",
+        en: "API keys are encrypted per provider/endpoint in secure storage; routing a purpose to a new provider requires explicit AI data consent with no silent fallback."
     },
     pCard3Title: { zh: "🚀 开箱即用免登录", en: "🚀 Zero-Friction Start" },
     pCard3Desc: {
-        zh: "不要求注册账号，不收集对话记录或原始麦克风录音。填入自己的模型 Key 即可开始第一次练习。",
+        zh: "不要求注册账号，不收集对话记录或原始麦克风录音。填入自己的模型 Key 即可开始第一次对话练习。",
         en: "No sign-up walls, no hidden telemetry, and no raw audio uploads. Enter your key and start practicing immediately."
     },
-    pCard4Title: { zh: "💾 JSON 备份与迁移", en: "💾 Portable JSON Backups" },
+    pCard4Title: { zh: "💾 完备 JSON 备份迁移", en: "💾 Portable JSON Backups" },
     pCard4Desc: {
-        zh: "对话记录、生词卡片与能力证据均可随时导出为标准 JSON 文件，跨设备手动恢复，不含密钥。",
-        en: "Export conversations, vocabulary cards, and capability records as portable JSON backups—with credentials excluded."
+        zh: "对话历史、词汇卡、收藏表达与带上下文的纠错本均可导出为标准 JSON 跨设备恢复；备份绝不含 API Key 与设备配置列表。",
+        en: "Export conversations, vocabulary, saved expressions, and contextual corrections as portable JSON—always excluding API keys and device model lists."
     },
     archTitle: {
         zh: "多模型协同，\n跨端契约严格对齐。",
@@ -137,57 +184,58 @@ const translations = {
         en: "One shared teaching contract driving both Swift 6 and Kotlin Compose clients."
     },
     cap1Desc: {
-        zh: "原生低延迟 WebRTC 语音流直连，自然插话与流畅轮次切换。",
-        en: "Low-latency native WebRTC audio streaming with natural turn-taking."
+        zh: "原生低延迟 WebRTC 与 WebSocket 实时语音直连，精确区分转写回合边界与断线重连。",
+        en: "Low-latency native WebRTC and WebSocket audio streaming with preserved transcript turn boundaries."
     },
     cap2Desc: {
-        zh: "原生 WebSocket 实时语音会话支持，连接过期后可平滑重建会话。",
-        en: "Native WebSocket live voice sessions with clean reconnection handling."
+        zh: "任意 OpenAI 兼容端点均可配合端侧语音识别与离线 TTS 朗读，支持 5–30 秒接话等待。",
+        en: "Any OpenAI-compatible text endpoint pairs with on-device speech recognition, offline TTS, and 5–30s pause tiers."
     },
+    cap3Title: { zh: "按用途独立选模型", en: "Purpose-Based Models" },
     cap3Desc: {
-        zh: "任意 OpenAI 兼容文本端点均可使用端侧语音识别与系统 TTS 朗读。",
-        en: "Graceful on-device speech recognition, LLM text reply, and offline TTS."
+        zh: "同一入口管理同服务商多模型与多自定义端点，语音通话与词汇释义互不串线。",
+        en: "Save multiple models and custom endpoints per provider; voice calls and word lookups stay isolated."
     },
-    cap4Title: { zh: "独立学习与释义语言", en: "Decoupled Bilingual UI" },
+    cap4Title: { zh: "对话内纠错与重说", en: "Contextual Repair" },
     cap4Desc: {
-        zh: "支持英语、西班牙语、日语、法语、德语、韩语、中文等 11 种语言互配。",
-        en: "Pair any of 11 target languages with your preferred explanation language."
+        zh: "明确错误自动示范并邀请当场重说，带相邻上下文归档至纠错本，支持跳过与等价表达。",
+        en: "Gentle in-dialogue correction and repeat invitation with auto-archived contextual review cards."
     },
-    cap5Title: { zh: "轻触查词与温和纠错", en: "Tap Lookup & Corrections" },
+    cap5Title: { zh: "今日五分钟与 11 语种", en: "Daily 5-Min & 11 Langs" },
     cap5Desc: {
-        zh: "对话中点击任意生词查看语境释义，系统温和记录语法建议而非打断思路。",
-        en: "Tap words in context for instant meaning and gentle grammar notes."
+        zh: "每日五分钟练习、收藏表达、历史双语搜索，支持 11 种学习与释义语言自由互配。",
+        en: "Daily 5-minute sessions, saved expressions, bilingual history search, and 11 decoupled languages."
     },
-    cap6Title: { zh: "共享契约与回归验证", en: "Verified Contracts" },
+    cap6Title: { zh: "共享契约与数据可靠", en: "Verified Contracts" },
     cap6Desc: {
-        zh: "iOS 与 Android 共用教学契约、词库导出脚本与自动化一致性校验。",
-        en: "Shared packages/contracts fixtures and Python alignment checks across Swift & Kotlin."
+        zh: "Swift 6 与 Kotlin 共用教学契约、原子写入恢复、修改/删除失效清理与自动化校验。",
+        en: "Shared packages/contracts fixtures, atomic archive recovery, invalidation cleanup, and CI parity checks."
     },
-    det1Title: { zh: "语音传输、硬件路由与降级细节", en: "Voice Transport, Hardware Routing & Fallbacks" },
+    det1Title: { zh: "语音路径选择、接话停顿与硬件路由", en: "Voice Paths, Pause Tiers & Hardware Routing" },
     det1Li1: {
-        zh: "原生实时音频模型由所选服务商能力决定，可在设置中与常规文本模型独立配置。",
-        en: "Real-time audio models depend on provider support and can be configured separately from text chat models."
+        zh: "支持原生实时语音的服务商可在配置页切换为「设备识别与朗读」，确保精确使用你选定的文本模型生成对话回复。",
+        en: "Providers with native real-time audio also let you choose On-Device Speech & TTS so your exact chosen text model generates replies."
     },
     det1Li2: {
-        zh: "Android 端语音轮次对话需 Android 12+ 且系统具备本地语音识别与离线 TTS 引擎，否则自动保持文字输入可用。",
-        en: "Android turn-based voice requires Android 12+ with on-device speech recognition and offline TTS; otherwise text input stays available."
+        zh: "设备语音提供 5 / 10 / 20 / 30 秒四档接话等待；Android 设备语音需 Android 12+ 且系统具备本地识别与离线 TTS，否则自动保持文字输入可用。",
+        en: "Device voice supports 5 / 10 / 20 / 30s pause tiers; Android turn voice needs Android 12+ with local speech & offline TTS, otherwise typing stays available."
     },
     det1Li3: {
-        zh: "推荐使用真机体验麦克风硬件降噪与蓝牙耳机音频路由；来电或切换耳机后会自动同步会话状态。",
-        en: "Physical devices are recommended for hardware mic noise suppression and Bluetooth audio routing."
+        zh: "推荐使用真机体验麦克风硬件降噪与蓝牙耳机路由；iOS 音频配置变化或切换耳机后会自动恢复语音采集。",
+        en: "Physical devices are recommended for mic noise suppression and Bluetooth routing; iOS recovers speech capture automatically after audio route changes."
     },
-    det2Title: { zh: "本地存储、独立沙箱与数据迁移", en: "Local Sandbox Isolation & Data Migration" },
+    det2Title: { zh: "本地沙箱、纠错快照清理与数据迁移", en: "Local Sandbox, Snapshot Cleanup & Migration" },
     det2Li1: {
-        zh: "iOS 默认 Bundle ID 为 cn.gd306.tideenglish.ios，Android 为 cn.gd306.tideenglish.android，拥有完全独立的沙箱存储。",
-        en: "Default identifiers (cn.gd306.tideenglish.ios / .android) keep all learning storage isolated inside your device sandbox."
+        zh: "iOS 默认 Bundle ID 为 cn.gd306.tideenglish.ios，Android 为 cn.gd306.tideenglish.android，拥有完全独立的沙箱存储与升级迁移保护。",
+        en: "Default identifiers (cn.gd306.tideenglish.ios / .android) isolate storage inside your device sandbox with data-preserving migration."
     },
     det2Li2: {
-        zh: "历史对话、词汇卡和能力记录均保存于本地，升级或换机时可通过 JSON 备份导出并在新设备导入恢复。",
-        en: "Migrate learning progress between devices by exporting a JSON backup and importing it manually via Settings."
+        zh: "历史对话、词汇卡、收藏表达与纠错本均保存于本地，可导出标准 JSON 跨设备恢复；删除原对话或修改原句时，已失效的纠错上下文快照会同步清理。",
+        en: "Export conversations, vocabulary, expressions, and corrections as JSON; editing or deleting a source turn cleans up invalidated correction snapshots."
     },
     det2Li3: {
-        zh: "学习备份文件不包含任何 API Key；导入恢复后在设置中重新填入自己的密钥即可继续使用。",
-        en: "Backups intentionally omit API keys—simply re-enter your key after restoring on a new phone."
+        zh: "学习备份不包含 API Key 与设备模型配置列表；删除被某项用途选中的配置前会提示，确认后恢复跟随默认模型且不删除共享密钥。",
+        en: "Backups omit API keys and model config lists; deleting a referenced model warns first, resets that purpose to default, and preserves shared keys."
     },
     det3Title: { zh: "开源仓库结构与可选服务边界", en: "Repository Layout & Optional Service Boundaries" },
     det3Li1: {
@@ -195,8 +243,8 @@ const translations = {
         en: "Includes mobile/ios (SwiftUI + SwiftPM), mobile/android (Compose), packages/contracts, and tools/ validation scripts."
     },
     det3Li2: {
-        zh: "server/accounts 与 server/gateway 仅作为可选自建服务源码保留，客户端默认不连接任何托管账号或内购服务。",
-        en: "server/accounts and server/gateway are optional self-hostable references; clients never connect to hosted services by default."
+        zh: "server/accounts、server/gateway 与官网留言板 server/feedback 均相互独立；客户端默认不连接任何托管账号、同步或内购服务。",
+        en: "server/accounts, server/gateway, and website server/feedback are strictly separate; mobile clients never connect to hosted services by default."
     },
     det3Li3: {
         zh: "完整代码以 MIT License 开源，不含私人密钥、签名证书或个人构建缓存。",
@@ -233,27 +281,39 @@ const translations = {
     linkIosGuide: { zh: "iPhone 部署指南", en: "iPhone Guide" },
     linkAndroidGuide: { zh: "Android 部署指南", en: "Android Guide" },
     linkModelsGuide: { zh: "模型与语音说明", en: "Models & Voice" },
+    linkFeedback: { zh: "意见与建议", en: "Feedback & Ideas" },
     faqTitle: { zh: "常见问题", en: "Frequently asked questions" },
     faq1Q: { zh: "必须登录账号或购买订阅才能用吗？", en: "Do I need an account or subscription?" },
     faq1A: {
         zh: "不需要。潮语默认完全关闭应用内登录、云同步和内购功能。你只需选择学习语言与母语释义语言，在设置中填入自己的模型 API Key（OpenAI / DeepSeek / GLM / Gemini 或兼容端点）即可直接开始对话练习。",
         en: "No. In-app login, cloud sync, and purchases are disabled by default. Choose your languages, enter your own API key (OpenAI, DeepSeek, GLM, Gemini, or custom) in Settings, and start practicing."
     },
-    faq2Q: { zh: "DeepSeek 等纯文本模型也能进行语音练习吗？", en: "Can text-only models like DeepSeek be used for voice practice?" },
+    faq2Q: { zh: "可以为语音通话和查词翻译分别选不同的模型吗？", en: "Can I use separate models for voice calls and word lookups?" },
     faq2A: {
-        zh: "可以。OpenAI、GLM 与 Gemini 支持原生实时音频流；对于纯文本模型，潮语会自动衔接「设备端语音识别 + 文本模型回复 + 系统离线 TTS 朗读」，并随时支持键盘文字输入。",
-        en: "Yes. While OpenAI, GLM, and Gemini support native live audio streams, text-centric models automatically pair with on-device speech recognition and offline system TTS—with typing always available."
+        zh: "可以。在「设置 → 模型与 API 密钥」里可保存多套模型配置（含同服务商多模型与多自定义端点），然后分别选择「语音通话模型」和「词汇释义模型」。两项初始都跟随当前默认模型，手动指定后互不覆盖，且按实际目标服务商独立管理密钥与 AI 数据许可。",
+        en: "Yes. Save multiple model configurations (including multiple models per provider or custom endpoints) in Settings, then assign Voice Call and Vocabulary models independently. Both follow your default until pinned and maintain isolated keys and AI data consent."
     },
-    faq3Q: { zh: "如何迁移或备份自己的学习数据？", en: "How do I back up or migrate my learning progress?" },
+    faq3Q: { zh: "对话内纠错重说会频繁打断聊天，或者当作发音评分吗？", en: "Does in-conversation repair interrupt chat or score pronunciation?" },
     faq3A: {
-        zh: "所有对话和词汇卡都保存在设备本机沙箱内。你可以在设置中导出完整 JSON 备份并在新设备恢复；为安全起见，备份不包含 API Key。更新安装时请保留原有签名和标识符，切勿通过卸载覆盖以免丢失本地记录。",
-        en: "All conversations and vocabulary cards reside in local sandbox storage. Export a JSON backup in Settings and import it on your new device, then re-enter your API key. Avoid uninstalling existing builds when updating."
+        zh: "不会。每轮最多聚焦一处明确的语法或用词错误，最多两次温和提示且支持随时点「跳过，继续聊」或用等价正确表达通过。明确纠错会自动带上下文存入纠错本，同时因仅凭文本转写无法可靠评价语音语调，本功能不做发音打分，当场复述也只记为辅助练习。",
+        en: "No. Tide addresses at most one clear grammar or phrasing slip per turn, caps guidance at two gentle hints, and always allows skipping or equivalent phrasing. Because text transcripts cannot reliably grade pronunciation, it does not claim pronunciation scoring and logs immediate retries as assisted practice."
     },
-    faq4Q: { zh: "为什么目前采用源码构建而不是直接下载商店版本？", en: "Why build from source instead of downloading from app stores?" },
+    faq4Q: { zh: "DeepSeek 等纯文本模型也能进行语音练习吗？", en: "Can text-only models like DeepSeek be used for voice practice?" },
     faq4A: {
+        zh: "可以。OpenAI、GLM 与 Gemini 支持原生实时音频流；对于纯文本模型（或在设置中主动选择「设备识别与朗读」路径时），潮语会衔接「设备端语音识别 + 所选文本模型回复 + 系统离线 TTS 朗读」，并支持 5/10/20/30 秒接话等待与随时键盘输入。",
+        en: "Yes. OpenAI, GLM, and Gemini support native live audio streams; text models (or any config switched to On-Device Speech & TTS) pair on-device speech recognition with your chosen text model and offline TTS—with 5/10/20/30s pause tiers and typing always available."
+    },
+    faq5Q: { zh: "如何迁移或备份自己的学习数据？", en: "How do I back up or migrate my learning progress?" },
+    faq5A: {
+        zh: "所有对话、词汇卡、收藏表达与纠错本都保存在设备本机沙箱内。你可以在设置中导出完整 JSON 备份并在新设备恢复；为安全起见，备份不包含 API Key 与设备模型配置列表。更新安装时请保留原有签名和标识符，切勿通过卸载覆盖以免丢失本地记录。",
+        en: "All conversations, vocabulary, saved expressions, and corrections reside in local sandbox storage. Export a JSON backup in Settings and import it on your new device—API keys and device model lists are excluded. Preserve your bundle ID and signing when updating."
+    },
+    faq6Q: { zh: "为什么目前采用源码构建而不是直接下载商店版本？", en: "Why build from source instead of downloading from app stores?" },
+    faq6A: {
         zh: "潮语以纯开源 BYOK 方式优先交付完整源码与真机自动化安装提示词。你可以用个人 Apple 账号通过 Xcode 免费安装到自己的 iPhone，或直接通过 Gradle 编译安装到 Android 手机，完全透明可控。",
         en: "Tide ships transparently as an open-source BYOK project first. You can compile and install directly onto your iPhone via Xcode with a personal Apple Account or build the Android APK via Gradle."
     },
+    footerFeedback: { zh: "意见与建议", en: "Feedback & Ideas" },
     footerCopy: { zh: "© 2026 gd306 · 潮语 Tide · MIT License", en: "© 2026 gd306 · Tide · MIT License" },
     copied: { zh: "已复制 ✓", en: "Copied ✓" }
 };
@@ -261,11 +321,11 @@ const translations = {
 const pageMeta = {
     zh: {
         title: "潮语 Tide — 原生多端 AI 语言学习伙伴",
-        desc: "潮语 Tide 是一款原生 iOS 与 Android AI 语言学习应用。支持实时语音对话、双语字幕、情境查词与即时翻译，自带 API Key（BYOK），学习记录完全本地优先。"
+        desc: "潮语 Tide 是一款原生 iOS 与 Android AI 语言学习应用。支持实时语音对话、对话内纠错重说、按用途独立选择语音与释义模型、情境查词与即时翻译，自带 API Key（BYOK），学习记录完全本地优先。"
     },
     en: {
         title: "Tide — Native Multiplatform AI Language Learning Companion",
-        desc: "Native SwiftUI & Jetpack Compose AI language-learning app. Practice with real-time voice, bilingual captions, and quick translation—100% local-first & BYOK."
+        desc: "Native SwiftUI & Jetpack Compose AI language-learning app. Real-time voice dialogue, guided in-conversation repair, and purpose-based model routing—100% local-first & BYOK."
     }
 };
 
@@ -479,6 +539,15 @@ function setLanguage(nextLang, persist = true) {
         }
     });
 
+    $$("[data-i18n-aria]").forEach(el => {
+        const key = el.dataset.i18nAria;
+        const entry = translations[key];
+        if (entry && entry[language] !== undefined) {
+            el.setAttribute("aria-label", entry[language]);
+            el.setAttribute("title", entry[language]);
+        }
+    });
+
     const langBtn = $("[data-language]");
     if (langBtn) {
         langBtn.querySelector("span").textContent = language === "zh" ? "EN" : "中文";
@@ -629,6 +698,45 @@ function setLanguage(nextLang, persist = true) {
     });
 })();
 
+// Interactive In-Conversation Repair 3-Step Preview
+(() => {
+    const demo = $("[data-repair-demo]");
+    if (!demo) return;
+    const tabs = $$("[data-repair-step]", demo);
+    const panels = $$("[data-repair-panel]", demo);
+
+    const selectStep = index => {
+        const next = Math.max(0, Math.min(tabs.length - 1, Number(index) || 0));
+        demo.dataset.repairDemo = String(next);
+        tabs.forEach((tab, idx) => {
+            const active = idx === next;
+            tab.setAttribute("aria-selected", String(active));
+            tab.tabIndex = active ? 0 : -1;
+        });
+        panels.forEach((panel, idx) => {
+            panel.hidden = idx !== next;
+        });
+    };
+
+    tabs.forEach((tab, idx) => {
+        tab.addEventListener("click", () => selectStep(idx));
+        tab.addEventListener("keydown", event => {
+            let nextIdx;
+            if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+            else if (event.key === "ArrowLeft") nextIdx = (idx + tabs.length - 1) % tabs.length;
+            else if (event.key === "Home") nextIdx = 0;
+            else if (event.key === "End") nextIdx = tabs.length - 1;
+            if (nextIdx !== undefined) {
+                event.preventDefault();
+                selectStep(nextIdx);
+                tabs[nextIdx].focus();
+            }
+        });
+    });
+
+    selectStep(0);
+})();
+
 // Spotlight Mouse-Tracking Glow
 (() => {
     if (prefersReducedMotion) return;
@@ -714,7 +822,10 @@ function setLanguage(nextLang, persist = true) {
     const header = $(".site-header");
     const navLinks = $$(".nav-inner nav a");
     const sections = navLinks
-        .map(link => $(link.getAttribute("href")))
+        .map(link => {
+            const href = link.getAttribute("href") || "";
+            return href.startsWith("#") ? $(href) : null;
+        })
         .filter(Boolean);
 
     const onScroll = () => {
