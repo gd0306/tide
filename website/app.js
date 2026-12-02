@@ -480,11 +480,17 @@ function updateStageIndicator() {
     indicator.style.transform = `translateX(${activeTab.offsetLeft}px)`;
 }
 
+const ASSET_VERSION = "20261202-3";
+
+function shotUrl(folder, shot) {
+    return `assets/screenshots/${folder}/${shot}.png?v=${ASSET_VERSION}`;
+}
+
 function syncScreenshots() {
     const folder = language === "en" ? "en" : "zh-CN";
     $$("img[data-shot]").forEach(img => {
         const shot = img.dataset.shot;
-        const nextSrc = `assets/screenshots/${folder}/${shot}.png`;
+        const nextSrc = shotUrl(folder, shot);
         if (img.getAttribute("src") !== nextSrc) {
             img.setAttribute("src", nextSrc);
         }
@@ -516,7 +522,7 @@ function selectStage(index) {
 
     if (img && preview) {
         const folder = language === "en" ? "en" : "zh-CN";
-        const targetSrc = `assets/screenshots/${folder}/${item.shot}.png`;
+        const targetSrc = shotUrl(folder, item.shot);
         img.dataset.shot = item.shot;
         const altEntry = translations[item.altKey];
         if (altEntry) img.alt = altEntry[language] || altEntry.zh;
