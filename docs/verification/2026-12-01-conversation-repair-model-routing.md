@@ -84,3 +84,5 @@ Android 只有 JVM、lint、应用及隔离测试 APK 的离线验证；本机�
 权限弹窗自动化首次因同名父子按钮匹配失败，定位改为 firstMatch 后通过；免费开发者应用数量上限通过移除旧测试运行器腾出名额，学习应用保留。保留这些失败诊断，不把首次运行描述为通过。
 
 访问策略依据：[Apple Keychain access control](https://developer.apple.com/documentation/security/ksecattraccesscontrol)、[Apple audio engine configuration change](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/avaudioengineconfigurationchange)。
+
+合并收尾：2026-12-02 快进合并 main，合并后重跑 Swift 473/473、工具 110/110、双端契约、资源导出及项目生成一致性检查均通过，已推送并核对远端。
