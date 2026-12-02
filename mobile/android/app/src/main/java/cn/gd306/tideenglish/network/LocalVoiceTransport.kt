@@ -46,6 +46,7 @@ class LocalVoiceTransport(context:Context,private val scope:CoroutineScope,priva
  private var history=JsonArray(emptyList()).toString()
  private var clock=0L
  private var recognizerAvailable=false
+ val canCaptureSpeech get()=recognizerAvailable
  var started=false; private set
  var isMuted=false; private set
  suspend fun connect(instructions:String,history:JsonArray=JsonArray(emptyList()),language:String?=null,pauseSeconds:Int=5)=withContext(Dispatchers.Main.immediate) {
@@ -53,6 +54,7 @@ class LocalVoiceTransport(context:Context,private val scope:CoroutineScope,priva
   this@LocalVoiceTransport.history=history.toString(); this@LocalVoiceTransport.language=language ?: "en-US"
   pauseBuffer=VoicePauseBuffer(pauseSeconds)
   val current=generation
+  recognizerAvailable=Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
   emit("session.started")
   onCapability?.invoke("Device speech with the selected provider. Voice requires on-device recognition; typing is always available.")
   tts=TextToSpeech(context) { status -> scope.launch(Dispatchers.Main.immediate) {
@@ -73,7 +75,6 @@ class LocalVoiceTransport(context:Context,private val scope:CoroutineScope,priva
    override fun onDone(id:String?)=completePlayback(id)
    @Deprecated("Android callback") override fun onError(id:String?) { scope.launch(Dispatchers.Main.immediate) { if(id==playbackID) onCapability?.invoke("Device speech output is unavailable for this language. Replies remain visible as text.") };completePlayback(id) }
   })
-  recognizerAvailable=Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
   if(recognizerAvailable) startListening() else onCapability?.invoke("On-device speech recognition is unavailable on this device. Use typing to continue with this provider.")
  }
  private fun startListening() {

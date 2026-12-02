@@ -25,6 +25,29 @@ final class TideEnglishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ai-consent-agree"].waitForExistence(timeout: 5))
     }
 
+    func testCheckInShowsStreakAndBrowsesPreviousMonth() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--preview", "--screenshot=checkIn", "--preview-interface-language=english"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["check-in-title"].waitForExistence(timeout: 5))
+        let streak = app.staticTexts["check-in-streak"]
+        XCTAssertTrue(streak.waitForExistence(timeout: 5))
+        let threeDayStreak = NSPredicate(format: "label CONTAINS %@", "· 3")
+        expectation(for: threeDayStreak, evaluatedWith: streak)
+        waitForExpectations(timeout: 5)
+        let month = app.staticTexts["check-in-month"]
+        let originalMonth = month.label
+        keepVocabularyScreenshot(app, name: "daily-check-in-paper")
+        app.buttons["check-in-previous"].tap()
+        XCTAssertNotEqual(month.label, originalMonth)
+        app.buttons["check-in-next"].tap()
+        XCTAssertEqual(month.label, originalMonth)
+        app.buttons["check-in-talk"].tap()
+        XCTAssertTrue(app.buttons["tab-check-in"].exists)
+        app.buttons["tab-check-in"].tap()
+        XCTAssertTrue(app.staticTexts["check-in-title"].exists)
+    }
+
     private func repairPreview(_ scenario: String, extra: [String] = []) -> XCUIApplication {
         practicePreview(["--preview-conversation-repair=" + scenario] + extra)
     }

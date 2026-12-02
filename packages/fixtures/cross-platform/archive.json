@@ -166,6 +166,8 @@
         "Spanish::s1-a1:0,s1-a2:0" : " ¡Hola! ¿Qué hiciste el fin de semana pasado?"
       },
       "usageFinal" : true,
+      "voiceConnectedAt" : 809967610,
+      "voiceCountedThrough" : 809968200,
       "voiceSeconds" : 600.5
     },
     {

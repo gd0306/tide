@@ -169,6 +169,7 @@ struct OceanNavigation: View {
             item("Talk", symbol: "text.bubble", value: 0)
             item("Themes", symbol: "square.grid.2x2", value: 1)
             item("Words", symbol: "book", value: 2)
+            item("Check-in", symbol: "calendar", value: 3)
         }
         .padding(.horizontal, 12).padding(.top, 3)
         .background(TideEnglishColor.cream)

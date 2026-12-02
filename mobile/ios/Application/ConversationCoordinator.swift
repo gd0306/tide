@@ -9,6 +9,8 @@ import TideEnglishCore
     let store: LearningStore
     private(set) var state: ConnectionState = .idle
     private(set) var session: SessionRecord?
+    private var trackingCheckInCall = false
+    var activeCheckInCall: SessionRecord? { state == .active && trackingCheckInCall ? session : nil }
     var selectedTheme: ConversationTheme?
     var targetCaptionFollowing = CaptionFollowing()
     var meaningCaptionFollowing = CaptionFollowing()
@@ -913,6 +915,11 @@ import TideEnglishCore
         fallbackTask?.cancel(); fallbackPromptTask?.cancel()
         if transport.isTurnBased { api.cancelAIRequests() }
         session?.endReason = reason
+        if trackingCheckInCall {
+            session?.voiceCountedThrough = .now
+            trackingCheckInCall = false
+            save()
+        }
         if wasConnecting || api.practiceMode == .fixture { finish(final: false); return }
         transport.close()
         closeTask = Task { [weak self] in
@@ -926,7 +933,11 @@ import TideEnglishCore
         guard isRunning else { return }
         // A live audio session owns its microphone until deliberately ended, interrupted,
         // or closed by the existing silence/duration policy. Locking is not inactivity.
-        if transport.started && !transport.isTurnBased && (state == .active || state == .closing) { save(); return }
+        if transport.started && !transport.isTurnBased && (state == .active || state == .closing) {
+            if trackingCheckInCall { session?.voiceCountedThrough = .now }
+            save()
+            return
+        }
         beginBackgroundWork()
         end(reason: "App moved to background")
     }
@@ -955,7 +966,10 @@ import TideEnglishCore
         let boundary = reachedBoundary ? freeBoundaryOwner : nil
         if reachedBoundary { session?.endReason = "Time limit" }
         transport.disconnect(); pendingCommands = [:]; working = false
-        session?.endedAt = .now; session?.usageFinal = final
+        let endedAt = Date()
+        if trackingCheckInCall { session?.voiceCountedThrough = endedAt }
+        trackingCheckInCall = false
+        session?.endedAt = endedAt; session?.usageFinal = final
         state = .ended
         api.practiceMode.finalize(saveLocal: save, provider: saveWithFinalAssessment)
         api.endVoiceCredential()
@@ -1056,6 +1070,8 @@ import TideEnglishCore
             state = .active; activity = ConversationActivity(now: activityNow); conversationPace = ConversationPace(); inactivitySeconds = nil
             if conversationProvider == .personalKey { personalKeyFailure = nil }
             session?.providerID = (event["session"] as? [String: Any])?["id"] as? String
+            trackingCheckInCall = transport.canCaptureSpeech
+            if trackingCheckInCall { session?.voiceConnectedAt = .now }
             if selectedTheme?.id == "current", let pendingTopic {
                 append("thinking", "Sourced topic context (data): " + pendingTopic.text)
             }
@@ -1118,12 +1134,25 @@ import TideEnglishCore
     private func startDurationChecks() {
         durationTask?.cancel()
         durationTask = Task { [weak self] in
+            var checkpoint = DailyCheckInCheckpoint()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self, self.state == .active, let session = self.session else { return }
-                let requestedDeadline = session.startedAt.addingTimeInterval(Double(session.practiceMinutes(regular: self.store.preferences.sessionMinutes) * 60))
+                let now = Date()
+                if self.trackingCheckInCall {
+                    if !self.transport.canCaptureSpeech {
+                        self.trackingCheckInCall = false
+                        self.session?.voiceCountedThrough = now
+                        self.save()
+                    } else if checkpoint.needsSave(session, records: self.store.archive.sessions, now: now, calendar: DailyCheckIn.localCalendar) {
+                        self.session?.voiceCountedThrough = now
+                        self.save()
+                    }
+                }
+                let timeLimitStart = self.conversationProvider == .personalKey ? (session.voiceConnectedAt ?? session.startedAt) : session.startedAt
+                let requestedDeadline = timeLimitStart.addingTimeInterval(Double(session.practiceMinutes(regular: self.store.preferences.sessionMinutes) * 60))
                 let allowedDeadline = self.api.hostedLease.map { min(requestedDeadline, $0.deadline) } ?? requestedDeadline
-                if Date() >= allowedDeadline {
+                if now >= allowedDeadline {
                     self.notice = "You’ve reached your conversation time limit."; self.end(reason: "Time limit"); return
                 }
                 self.inactivitySeconds = nil
@@ -1454,6 +1483,7 @@ import TideEnglishCore
         store.selectLanguage(languageID)
         store.updatePreferences { $0.meaningVisible = true; $0.meaningLanguage = "English"; $0.hasOnboarded = true }
         if screen == .words { ScreenshotPreview.seedWords(store) }
+        if screen == .checkIn { ScreenshotPreview.seedCheckIn(store) }
         if screen == .settings { showSettings = true }
         guard [.conversation, .mandarin, .italian, .meaning].contains(screen) else { return }
         selectedTheme = language.themes.first { $0.id == "coffee" }

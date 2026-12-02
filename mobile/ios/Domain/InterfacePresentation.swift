@@ -54,6 +54,23 @@ public enum InterfaceText {
     }
 
     private static let chinese: [String: String] = [
+        "Check-in": "打卡",
+        "Daily check-in": "每日打卡",
+        "Today’s call time": "今日通话",
+        "Checked in today": "今日已打卡",
+        "Daily goal reached": "已达成今日目标",
+        "left to check in": "后达成今日打卡",
+        "Current streak": "连续打卡天数",
+        "Go to Talk": "去通话",
+        "Return to call": "返回通话",
+        "Keep practicing": "继续练习",
+        "Previous month": "上个月",
+        "Next month": "下个月",
+        "No call time recorded": "当天暂无通话记录",
+        "Checked in": "已打卡",
+        "Goal pending": "未满 5 分钟",
+        "Upcoming": "未来日期",
+        "Mon": "一", "Tue": "二", "Wed": "三", "Thu": "四", "Fri": "五", "Sat": "六", "Sun": "日",
         "Scene": "练习场景",
         "Practice goal": "练习目标",
         "Answer a question about this scene in your own words.": "用自己的话回答一个与场景有关的问题。",

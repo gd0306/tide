@@ -337,4 +337,20 @@
     <string name="repair_status_uncertain">No se pudo evaluar</string>
     <string name="repair_view_conversation">Ver conversación original</string>
     <string name="model_consent_hosted_recipient">Con tu permiso, Tide envía audio del micrófono y texto seleccionado a OpenAI mediante su servicio en %1$s. Este permiso es independiente del de proveedores directos. Se aplican las reglas de conservación y facturación del proveedor.</string>
+    <string name="check_in_tab_title">Registro</string>
+    <string name="check_in_title">Registro diario</string>
+    <string name="check_in_today_done">Meta de hoy cumplida</string>
+    <string name="check_in_today_time">Tiempo de llamada de hoy</string>
+    <string name="check_in_goal_reached">Meta diaria alcanzada</string>
+    <string name="check_in_remaining">Faltan %1$s para la meta</string>
+    <string name="check_in_streak">Días seguidos · %1$d</string>
+    <string name="check_in_return_call">Volver a la llamada</string>
+    <string name="check_in_continue">Seguir practicando</string>
+    <string name="check_in_go_talk">Ir a conversar</string>
+    <string name="check_in_previous_month">Mes anterior</string>
+    <string name="check_in_next_month">Mes siguiente</string>
+    <string name="check_in_upcoming">Próximamente</string>
+    <string name="check_in_no_time">Sin tiempo de llamada registrado</string>
+    <string name="check_in_day_complete">%1$s · Meta cumplida</string>
+    <string name="check_in_day_pending">%1$s · Meta pendiente</string>
 </resources>

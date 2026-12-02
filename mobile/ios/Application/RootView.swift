@@ -33,6 +33,10 @@ struct RootView: View {
                     coordinator.start(practice: .correction(correction))
                 }
             } }
+            Tab(UI("Check-in"), systemImage: "calendar", value: 3) { shell {
+                DailyCheckInView(records: coordinator.store.archive.sessions,
+                                 activeCall: coordinator.activeCheckInCall) { tab = 0 }
+            } }
         }
         #if DEBUG && targetEnvironment(simulator)
         .overlay(alignment: .topLeading) {

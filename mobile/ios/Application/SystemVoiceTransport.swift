@@ -96,6 +96,7 @@ import CoreMedia
     private var muted = false
     private var waiting = false
     private var speechAvailable = false
+    var canCaptureSpeech: Bool { speechAvailable }
     private var ownsAudio = false
     private var beganAt: Date?
     private var utteranceID: ObjectIdentifier?

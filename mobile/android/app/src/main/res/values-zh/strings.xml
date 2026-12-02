@@ -509,4 +509,20 @@
     <string name="repair_status_uncertain">未能判断</string>
     <string name="repair_view_conversation">查看原对话</string>
     <string name="model_consent_hosted_recipient">经你同意后，潮语会通过 %1$s 的服务向 OpenAI 发送麦克风音频和所选对话文字。此许可与直连模型服务商分开。服务商的数据保留与计费规则适用。</string>
+    <string name="check_in_tab_title">打卡</string>
+    <string name="check_in_title">每日打卡</string>
+    <string name="check_in_today_done">今日已打卡</string>
+    <string name="check_in_today_time">今日通话</string>
+    <string name="check_in_goal_reached">已达成今日目标</string>
+    <string name="check_in_remaining">%1$s 后达成今日打卡</string>
+    <string name="check_in_streak">连续打卡天数 · %1$d</string>
+    <string name="check_in_return_call">返回通话</string>
+    <string name="check_in_continue">继续练习</string>
+    <string name="check_in_go_talk">去通话</string>
+    <string name="check_in_previous_month">上个月</string>
+    <string name="check_in_next_month">下个月</string>
+    <string name="check_in_upcoming">未来日期</string>
+    <string name="check_in_no_time">当天暂无通话记录</string>
+    <string name="check_in_day_complete">%1$s · 已打卡</string>
+    <string name="check_in_day_pending">%1$s · 未满 5 分钟</string>
 </resources>

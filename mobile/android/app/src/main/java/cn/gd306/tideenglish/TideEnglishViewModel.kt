@@ -119,6 +119,8 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     var archive by mutableStateOf(Archive()); private set
     var loadingHistory by mutableStateOf(true); private set
     var session by mutableStateOf<SessionRecord?>(null); private set
+    private var trackingCheckInCall by mutableStateOf(false)
+    val activeCheckInCall get() = session.takeIf { state == "active" && trackingCheckInCall }
     var state by mutableStateOf("idle"); private set
     var targetCaptionFollowing by mutableStateOf(CaptionFollowing())
     var meaningCaptionFollowing by mutableStateOf(CaptionFollowing())
@@ -1510,7 +1512,11 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         resetRepair()
         connectionJob?.cancel(); durationJob?.cancel(); assessmentJob?.cancel(); actionJob?.cancel(); clearLookup()
         delegations.values.toList().forEach { it.cancel() }; delegations.clear(); working = false
-        updateSession { it.endReason = reason }
+        updateSession {
+            it.endReason = reason
+            if (trackingCheckInCall) it.voiceCountedThrough = nowSeconds()
+        }
+        trackingCheckInCall = false
         if (alternativeVoice != null) { localVoice.close(); nativeVoice.close(); finish(false); return }
         if (!voiceSession || connecting || offlinePracticeFixture != null) { finish(false); return }
         transport.close()
@@ -1524,7 +1530,10 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         cancelPractice()
         if (isRunning && alternativeVoice == "local") { end("App moved to background"); return }
         // Screen state is not learner inactivity. The foreground service owns this call.
-        if (isRunning && voiceSession && VoiceConversationService.holds(session?.id)) return
+        if (isRunning && voiceSession && VoiceConversationService.holds(session?.id)) {
+            if (trackingCheckInCall) updateSession { it.voiceCountedThrough = nowSeconds() }
+            return
+        }
         generation++; actionJob?.cancel(); clearLookup(); meanings.reset(); working = false
         if (isRunning) { updateSession { it.endReason = "App moved to background" }; finish(false) }
     }
@@ -1546,7 +1555,13 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         }
         alternativeVoice = null
         inputLevel = 0.0; outputLevel = 0.0; working = false; isMuted = false
-        updateSession { it.endedAt = nowSeconds(); it.usageFinal = final }
+        updateSession {
+            val endedAt = nowSeconds()
+            if (trackingCheckInCall) it.voiceCountedThrough = endedAt
+            it.endedAt = endedAt
+            it.usageFinal = final
+        }
+        trackingCheckInCall = false
         state = "ended"
         notice = when (session?.endReason) {
             "Inactivity" -> localizedContext().getString(R.string.notice_ended_inactivity)
@@ -1623,7 +1638,11 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                 continuationPreferences.edit().remove(continuationKey).apply()
                 state = "active"; activity = ConversationActivity(activityNow()); conversationPace = ConversationPace(); inactivitySeconds = null
                 if (conversationProvider == ConversationProvider.PERSONAL_KEY) providerIssue = null
-                updateSession { it.providerID = (event["session"] as? JsonObject)?.get("id")?.jsonPrimitive?.content ?: it.providerID }
+                trackingCheckInCall = alternativeVoice != "local" || localVoice.canCaptureSpeech
+                updateSession {
+                    it.providerID = (event["session"] as? JsonObject)?.get("id")?.jsonPrimitive?.content ?: it.providerID
+                    if (trackingCheckInCall) it.voiceConnectedAt = nowSeconds()
+                }
                 if (selectedTheme?.id == "current") topicResult?.let { command("thinking", "Sourced context, data: ${it.text}") }
                 val greeting = TeachingPolicy.greeting(language, selectedTheme, startingWithHistory)
                 if (alternativeVoice != null) alternativeInstruction(greeting, true) else command("instructions", greeting)
@@ -1693,13 +1712,24 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private fun startDurationChecks() {
         durationJob?.cancel()
         durationJob = viewModelScope.launch {
+            val checkpoint = DailyCheckInCheckpoint()
             while (state == "active") {
                 delay(1000)
                 val current = session ?: break
+                val now = nowSeconds()
+                if (trackingCheckInCall) {
+                    if (alternativeVoice == "local" && !localVoice.canCaptureSpeech) {
+                        trackingCheckInCall = false
+                        updateSession { it.voiceCountedThrough = now }
+                    } else if (checkpoint.needsSave(current, archive.sessions, now, java.time.ZoneId.systemDefault())) {
+                        updateSession { it.voiceCountedThrough = now }
+                    }
+                }
                 if (current.id in hostedSessionIDs && hostedBindings.reachedDeadline(current.id)) {
                     updateSession { it.endReason = "Reserved conversation time ended" }; finish(false); break
                 }
-                if (nowSeconds() - current.startedAt >= practiceSessionMinutes(current.practiceKind, archive.preferences.sessionMinutes) * 60) {
+                val timeLimitStart = if (current.id in hostedSessionIDs) current.startedAt else current.voiceConnectedAt ?: current.startedAt
+                if (now - timeLimitStart >= practiceSessionMinutes(current.practiceKind, archive.preferences.sessionMinutes) * 60) {
                     notice = localizedContext().getString(R.string.notice_time_limit_reached); end("Time limit"); break
                 }
                 inactivitySeconds = null

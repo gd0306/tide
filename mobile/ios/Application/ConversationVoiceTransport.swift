@@ -18,6 +18,7 @@ import TideEnglishCore
     private var mode: Mode = .openAI
     private var attempt = UUID()
     var isTurnBased: Bool { mode == .system }
+    var canCaptureSpeech: Bool { !isTurnBased || system.canCaptureSpeech }
     var hasPendingInput: Bool { isTurnBased && system.hasPendingInput }
     var started: Bool {
         switch mode { case .openAI: openAI.started; case .glm: glm.started; case .gemini: gemini.started; case .system: system.started }

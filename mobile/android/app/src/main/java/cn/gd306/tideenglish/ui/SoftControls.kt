@@ -52,13 +52,14 @@ fun SoftRoundButton(symbol: TideEnglishSymbol, description: String, onClick: () 
 fun FloatingNavigation(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(Triple(R.string.talk_tab_title, TideEnglishSymbol.Wave, "tab-talk"),
         Triple(R.string.topics_tab_title, TideEnglishSymbol.Themes, "tab-topics"),
-        Triple(R.string.words_tab_title, TideEnglishSymbol.Words, "tab-words"))
+        Triple(R.string.words_tab_title, TideEnglishSymbol.Words, "tab-words"),
+        Triple(R.string.check_in_tab_title, TideEnglishSymbol.Calendar, "tab-check-in"))
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.widthIn(max = 304.dp).fillMaxWidth().height(66.dp).testTag("floating-navigation")
+        BoxWithConstraints(Modifier.widthIn(max = 344.dp).fillMaxWidth().height(66.dp).testTag("floating-navigation")
             .shadow(25.dp, CircleShape, ambientColor = TideEnglishColors.Secondary.copy(alpha = .08f), spotColor = TideEnglishColors.Secondary.copy(alpha = .10f))
             .background(TideEnglishColors.Surface.copy(alpha = .94f), CircleShape)
             .border(1.5.dp, TideEnglishColors.Surface.copy(alpha = .85f), CircleShape).padding(4.dp).selectableGroup()) {
-            val width = maxWidth / 3
+            val width = maxWidth / items.size
             val offset by animateDpAsState(width * selected, spring(dampingRatio = .88f, stiffness = 350f), label = "tab position")
             Box(Modifier.offset(x = offset).width(width).fillMaxHeight().background(TideEnglishColors.Peach, CircleShape))
             Row(Modifier.fillMaxSize()) {

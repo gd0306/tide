@@ -132,7 +132,8 @@ data class SessionRecord(
     var fragments: MutableList<Fragment> = mutableListOf(), var assessments: MutableList<Assessment> = mutableListOf(),
     var translations: MutableMap<String,String> = mutableMapOf(), var topics: MutableList<TopicBrief> = mutableListOf(),
     var voiceSeconds: Double = 0.0, var usageFinal: Boolean = false, var inputTokens: Int = 0,
-    var outputTokens: Int = 0, var searchCalls: Int = 0, var endReason: String? = null, var practiceKind: String? = null
+    var outputTokens: Int = 0, var searchCalls: Int = 0, var endReason: String? = null, var practiceKind: String? = null,
+    var voiceConnectedAt: Double? = null, var voiceCountedThrough: Double? = null,
 ) {
     val passages get() = Transcript.passages(fragments)
     // Voice captions use the provider timeline, not time since the local connection attempt.
@@ -294,7 +295,8 @@ object ArchiveCodec {
         a.sessions.forEach { s ->
             if (s.practiceKind != null && s.practiceKind !in listOf("daily", "correction")) throw ArchiveError.INVALID
             if (LanguageRegistry.get(s.languageID) == null) throw ArchiveError.UNSUPPORTED_LANGUAGE
-            if (!validUUID(s.id) || !s.voiceSeconds.isFinite() || s.voiceSeconds !in 0.0..31536000.0 || listOf(s.inputTokens,s.outputTokens,s.searchCalls).any { it !in 0..1_000_000_000 } || !validDate(s.startedAt) || s.endedAt?.let { !validDate(it) } == true) throw ArchiveError.INVALID
+            if (!validUUID(s.id) || !s.voiceSeconds.isFinite() || s.voiceSeconds !in 0.0..31536000.0 || listOf(s.inputTokens,s.outputTokens,s.searchCalls).any { it !in 0..1_000_000_000 } || !validDate(s.startedAt) || s.endedAt?.let { !validDate(it) } == true ||
+                s.voiceConnectedAt?.let { !validDate(it) } == true || s.voiceCountedThrough?.let { !validDate(it) } == true) throw ArchiveError.INVALID
             if (s.fragments.map { it.id }.toSet().size != s.fragments.size || s.fragments.any { it.startMS < 0 || it.endMS < it.startMS || it.text.length > 50000 || it.revision !in 0..Fragment.MAXIMUM_REVISION || !validDate(it.receivedAt) || it.conversationTurnID?.let { value -> !validPracticeText(value, 4_000) } == true }) throw ArchiveError.INVALID
             if (s.assessments.any { !validDate(it.createdAt) } || s.topics.any { !validUUID(it.id) || it.languageID != s.languageID || !validDate(it.retrievedAt) }) throw ArchiveError.INVALID
         }

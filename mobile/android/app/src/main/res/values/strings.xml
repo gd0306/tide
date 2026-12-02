@@ -337,4 +337,20 @@
     <string name="repair_status_uncertain">Could not assess</string>
     <string name="repair_view_conversation">View original conversation</string>
     <string name="model_consent_hosted_recipient">With your permission, Tide sends microphone audio and selected conversation text through its service at %1$s to OpenAI. This permission is separate from direct model providers. Provider retention and billing rules apply.</string>
+    <string name="check_in_tab_title">Check-in</string>
+    <string name="check_in_title">Daily check-in</string>
+    <string name="check_in_today_done">Checked in today</string>
+    <string name="check_in_today_time">Today’s call time</string>
+    <string name="check_in_goal_reached">Daily goal reached</string>
+    <string name="check_in_remaining">%1$s left to check in</string>
+    <string name="check_in_streak">Current streak · %1$d</string>
+    <string name="check_in_return_call">Return to call</string>
+    <string name="check_in_continue">Keep practicing</string>
+    <string name="check_in_go_talk">Go to Talk</string>
+    <string name="check_in_previous_month">Previous month</string>
+    <string name="check_in_next_month">Next month</string>
+    <string name="check_in_upcoming">Upcoming</string>
+    <string name="check_in_no_time">No call time recorded</string>
+    <string name="check_in_day_complete">%1$s · Checked in</string>
+    <string name="check_in_day_pending">%1$s · Goal pending</string>
 </resources>

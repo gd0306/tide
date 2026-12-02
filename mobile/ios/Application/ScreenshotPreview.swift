@@ -4,14 +4,37 @@ import TideEnglishCore
 
 /// Sample content for native simulator captures. Never loaded on a physical device.
 @MainActor enum ScreenshotPreview {
-    enum Screen: String { case greeting, conversation, themes, words, mandarin, italian, settings, meaning }
+    enum Screen: String { case greeting, conversation, themes, words, checkIn, mandarin, italian, settings, meaning }
     static var screen: Screen? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--preview"),
               let argument = arguments.first(where: { $0.hasPrefix("--screenshot=") }) else { return nil }
         return Screen(rawValue: String(argument.dropFirst("--screenshot=".count)))
     }
-    static var tab: Int { screen == .themes ? 1 : screen == .words ? 2 : 0 }
+    static var tab: Int {
+        switch screen {
+        case .themes: 1
+        case .words: 2
+        case .checkIn: 3
+        default: 0
+        }
+    }
+
+    static func seedCheckIn(_ store: LearningStore) {
+        let now = Date(), calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        for (daysAgo, seconds) in [(0, 140), (1, 340), (2, 415), (3, 301), (5, 160), (8, 325)] {
+            guard let day = calendar.date(byAdding: .day, value: -daysAgo, to: today) else { continue }
+            let start = daysAgo == 0 ? today : day.addingTimeInterval(12 * 3600)
+            let end = min(now, start.addingTimeInterval(Double(seconds)))
+            var record = SessionRecord()
+            record.startedAt = start
+            record.voiceConnectedAt = start
+            record.voiceCountedThrough = end
+            record.endedAt = end
+            store.save(record)
+        }
+    }
 
     static func seedWords(_ store: LearningStore) {
         let samples: [(lemma: String, meaning: String, form: String, quote: String, days: [Int])] = [

@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-enum class TideEnglishSymbol { Flashcards, Wave, Themes, Words, Settings, Mic, MicOff, Captions, Transcript, End,
+enum class TideEnglishSymbol { Flashcards, Wave, Themes, Words, Calendar, Settings, Mic, MicOff, Captions, Transcript, End,
     Keyboard, Sparkles, ArrowUp, ChevronDown, Back, Search, Close, Check, Leaf, ChevronRight, Coffee, Globe, Sun, Food, Music }
 
 /** Original, consistently weighted artwork; no platform-dependent text glyphs. */
@@ -48,6 +48,11 @@ fun TideEnglishIcon(symbol: TideEnglishSymbol, modifier: Modifier = Modifier, co
                         lineTo(22f,4.5f); cubicTo(19f,3f,16f,2.5f,12f,5f); close() }
                     if (filled) { drawPath(book,color); drawLine(backgroundColor,Offset(12f,5f),Offset(12f,20f),1.2f) }
                     else { drawPath(book,color,style=stroke); line(12f,5f,12f,20f) }
+                }
+                TideEnglishSymbol.Calendar -> {
+                    drawRoundRect(color, Offset(3f, 5f), Size(18f, 16f), CornerRadius(2f), style = stroke)
+                    line(7f, 3f, 7f, 7f); line(17f, 3f, 17f, 7f); line(3f, 10f, 21f, 10f)
+                    path { moveTo(8.5f, 15.5f); lineTo(11f, 18f); lineTo(15.5f, 13.5f) }
                 }
                 TideEnglishSymbol.Settings -> listOf(6f to 15f, 12f to 7f, 18f to 16f).forEach { (y,x) ->
                     line(3f,y,x-2.2f,y); line(x+2.2f,y,21f,y); drawCircle(color,2.2f,Offset(x,y),style=stroke)

@@ -162,6 +162,8 @@ public struct SessionRecord: Codable, Identifiable, Sendable {
     public var assessments: [Assessment] = []
     public var translations: [String: String] = [:]
     public var topics: [TopicBrief] = []
+    public var voiceConnectedAt: Date?
+    public var voiceCountedThrough: Date?
     public var voiceSeconds: Double = 0
     public var usageFinal = false
     public var inputTokens = 0
@@ -299,6 +301,7 @@ public struct Archive: Codable, Sendable {
             guard s.voiceSeconds.isFinite, (0...31_536_000).contains(s.voiceSeconds),
                   [s.inputTokens, s.outputTokens, s.searchCalls].allSatisfy({ (0...1_000_000_000).contains($0) }),
                   validDate(s.startedAt), s.endedAt.map(validDate) ?? true,
+                  s.voiceConnectedAt.map(validDate) ?? true, s.voiceCountedThrough.map(validDate) ?? true,
                   s.assessments.allSatisfy({ validDate($0.createdAt) }) else { throw ArchiveError.invalid }
             guard Set(s.fragments.map(\.id)).count == s.fragments.count,
                   s.fragments.allSatisfy({ $0.startMS >= 0 && $0.endMS >= $0.startMS && $0.text.count <= 50_000 &&
