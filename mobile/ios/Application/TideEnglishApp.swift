@@ -17,7 +17,11 @@ import TideEnglishCore
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if AudioVerification.echoRequested {
+            if AudioVerification.identityMigrationRequested {
+                ContentUnavailableView("Preparing Tide", systemImage: "arrow.right.circle",
+                                       description: Text("Finishing this device’s migration."))
+                    .task { DeviceIdentityMigration.run() }
+            } else if AudioVerification.echoRequested {
                 Text(echoStatus).accessibilityIdentifier("echo-check-status")
                     .task {
                         echoStatus = ProcessInfo.processInfo.arguments.contains("--verify-input")
@@ -33,12 +37,15 @@ import TideEnglishCore
         }
     }
     private func retryStartup() {
-        do { store = try LearningStore(); startupError = nil }
+        do { store = try LearningStore(inMemory: ProcessInfo.processInfo.arguments.contains("--preview") || AudioVerification.requested); startupError = nil }
         catch { startupError = "Tide couldn’t open its learning record. Your existing data has not been replaced." }
     }
     @ViewBuilder private var content: some View {
             if let store { RootView(store: store).modifier(InterfaceAppearance()) }
-            else {
+            else if AudioVerification.requested {
+                ContentUnavailableView("Verification unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text("The temporary learning store could not be opened. Your saved learning record has not been opened."))
+            } else {
                 VStack(spacing: 16) {
                     ContentUnavailableView(UI("Let’s try again"), systemImage: "externaldrive.badge.exclamationmark", description: Text(UI(startupError ?? "The learning record is unavailable.")))
                     Button(UI("Try again")) { retryStartup() }

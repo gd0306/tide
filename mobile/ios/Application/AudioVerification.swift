@@ -29,9 +29,23 @@ enum AudioVerification {
         false
         #endif
     }
+    static var repairRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--verify-conversation-repair")
+        #else
+        false
+        #endif
+    }
+    static var identityMigrationRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("--migrate-device-identity")
+        #else
+        false
+        #endif
+    }
     static var requested: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--verify-audio") || providerRequested || echoRequested || systemVoiceRequested || vocabularyRequested
+        ProcessInfo.processInfo.arguments.contains("--verify-audio") || providerRequested || echoRequested || systemVoiceRequested || vocabularyRequested || repairRequested || identityMigrationRequested
         #else
         false
         #endif
@@ -398,6 +412,7 @@ extension AudioVerification {
     // Explicit debug launch only. Uses an in-memory learning store and records
     // routing facts, never credentials, audio, or conversation text.
     @MainActor static func run(_ coordinator: ConversationCoordinator) async {
+        if repairRequested { await ConversationRepairVerification.run(coordinator); return }
         if vocabularyRequested { await verifyVocabulary(configuration: coordinator.modelConfiguration); return }
         if systemVoiceRequested { await verifySystemVoice(); return }
         if providerRequested {

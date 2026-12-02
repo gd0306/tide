@@ -22,6 +22,7 @@ import TideEnglishCore
     @ObservationIgnored private(set) var vocabularyCache = VocabularyCache()
     private(set) var vocabularyCacheError: String?
     private let vocabularyCacheURL: URL?
+    let isStoredInMemoryOnly: Bool
     let container: ModelContainer
     private var document: StoredArchive
     private let migrationBackupURL: URL?
@@ -53,6 +54,7 @@ import TideEnglishCore
             configuration = ModelConfiguration(url: URL.temporaryDirectory.appendingPathComponent("practice-\(id).store"), cloudKitDatabase: .none)
         }
         #endif
+        isStoredInMemoryOnly = configuration.isStoredInMemoryOnly
         container = try ModelContainer(for: StoredArchive.self, configurations: configuration)
         let context = container.mainContext
         if let existing = try context.fetch(FetchDescriptor<StoredArchive>()).first {
