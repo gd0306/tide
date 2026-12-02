@@ -123,6 +123,7 @@ const indexHtml = fs.readFileSync(path.join(websiteDir, 'index.html'), 'utf8');
 const feedbackHtml = fs.readFileSync(path.join(websiteDir, 'feedback.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(websiteDir, 'app.js'), 'utf8');
 const feedbackJs = fs.readFileSync(path.join(websiteDir, 'feedback.js'), 'utf8');
+const styleCss = fs.readFileSync(path.join(websiteDir, 'style.css'), 'utf8');
 
 // 2. index.html i18n coverage
 const translations = extractObjectLiteral(appJs, 'const translations =');
@@ -191,6 +192,21 @@ if (!indexHtml.includes('tide-theme') || !feedbackHtml.includes('tide-theme')) {
 }
 if (!appJs.includes('tide-lang') || !feedbackJs.includes('tide-lang')) {
   errors.push('Both app.js and feedback.js must share localStorage key "tide-lang"');
+}
+
+// 6. Narrow mobile header overflow guard (<= 640px hides CTA button so capsule fits < 360px)
+const mobile640Start = styleCss.indexOf('@media (max-width: 640px)');
+const mobile640Block = mobile640Start >= 0 ? styleCss.slice(mobile640Start) : '';
+if (!/\.nav-actions\s+\.button-small\s*\{\s*display:\s*none;/.test(mobile640Block)) {
+  errors.push('website/style.css: @media (max-width: 640px) must hide .nav-actions .button-small to prevent mobile capsule overflow');
+}
+
+// 7. feedback.js stale-response race guard & offline submit error mapping
+if (!feedbackJs.includes('fetchSeq') || !feedbackJs.includes('AbortController')) {
+  errors.push('website/feedback.js: fetchFeedback() must guard against out-of-order responses using AbortController and sequence tracking');
+}
+if (!/res\.status\s*===\s*404\s*\|\|\s*res\.status\s*===\s*405\s*\|\|\s*res\.status\s*>=\s*502/.test(feedbackJs)) {
+  errors.push('website/feedback.js: handleSubmit() must map offline/static HTTP 404/405/502+ responses to copy.errors.network');
 }
 
 if (errors.length > 0) {

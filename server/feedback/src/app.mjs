@@ -429,7 +429,11 @@ export function createFeedbackApp({ store, config, now = () => Date.now() }) {
           update.adminReply = body.admin_reply;
         }
         if (body.hidden !== undefined) {
-          update.hidden = Boolean(body.hidden);
+          if (typeof body.hidden !== 'boolean' && body.hidden !== 0 && body.hidden !== 1) {
+            sendJson(res, 400, { error: 'invalid_hidden' });
+            return;
+          }
+          update.hidden = body.hidden === true || body.hidden === 1;
         }
 
         const updated = store.updateAdmin(adminItemMatch[1], update);

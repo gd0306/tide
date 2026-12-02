@@ -2193,7 +2193,8 @@ html[data-theme="light"] .repair-quote mark.is-ok {
         font-size: 12px;
     }
 
-    .github-link {
+    .github-link,
+    .nav-actions .button-small {
         display: none;
     }
 

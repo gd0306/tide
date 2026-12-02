@@ -271,6 +271,8 @@
         highlightId: null,
         submitting: false,
         feedFailed: false,
+        fetchSeq: 0,
+        fetchController: null,
         searchTimer: null
     };
 
@@ -714,6 +716,13 @@
     }
 
     async function fetchFeedback() {
+        const seq = ++state.fetchSeq;
+        if (state.fetchController) {
+            state.fetchController.abort();
+        }
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        state.fetchController = controller;
+
         const params = new URLSearchParams();
         if (state.filterPlatform && state.filterPlatform !== "any") {
             params.set("platform", state.filterPlatform);
@@ -731,10 +740,13 @@
 
         try {
             const res = await fetch(`${API_BASE}?${params.toString()}`, {
-                headers: { "Accept": "application/json" }
+                headers: { "Accept": "application/json" },
+                signal: controller ? controller.signal : undefined
             });
+            if (seq !== state.fetchSeq) return;
             if (!res.ok) throw new Error("fetch_failed");
             const data = await res.json();
+            if (seq !== state.fetchSeq) return;
             state.feedFailed = false;
             state.items = Array.isArray(data.items) ? data.items : [];
             if (state.filterPlatform === "any" && state.filterKind === "all" && !state.filterQuery.trim()) {
@@ -745,7 +757,9 @@
             updateStats(data.stats);
             renderFeed();
             renderSimilarMatches();
-        } catch (_) {
+        } catch (err) {
+            if (err && err.name === "AbortError") return;
+            if (seq !== state.fetchSeq) return;
             state.feedFailed = true;
             state.items = [];
             renderFeed();
@@ -974,6 +988,8 @@
             if (!res.ok) {
                 if (res.status === 429) {
                     showAlert("error", copy.errors.rateLimited);
+                } else if (res.status === 404 || res.status === 405 || res.status >= 502) {
+                    showAlert("error", copy.errors.network);
                 } else if (payload.error === "title_too_short") {
                     showAlert("error", copy.errors.titleShort);
                 } else if (payload.error === "title_too_long") {

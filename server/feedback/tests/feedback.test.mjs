@@ -577,3 +577,62 @@ test('9. static_serving_and_path_traversal_guard', async (t) => {
   assert.ok(trav2.status === 403 || trav2.status === 404);
   assert.doesNotMatch(trav2.text, /TOP_SECRET/);
 });
+
+test('10. admin_hidden_rejects_string_coercion', async (t) => {
+  const token = 'synthetic-admin-secret-token-xyz';
+  const srv = await startServer({ FEEDBACK_ADMIN_TOKEN: token });
+  t.after(() => srv.close());
+
+  const created = await rawRequest(srv.port, 'POST', '/api/feedback', {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kind: 'other',
+      platform: 'ALL',
+      title: 'Check hidden validation',
+      description: 'Strings like "0" or "false" must not coerce to hidden=1.',
+    }),
+  });
+  const id = created.json.item.id;
+
+  for (const badValue of ['0', 'false', 'true', 2, null]) {
+    const res = await rawRequest(srv.port, 'PATCH', `/api/admin/feedback/${id}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ hidden: badValue }),
+    });
+    assert.equal(res.status, 400, `expected 400 for hidden=${JSON.stringify(badValue)}`);
+    assert.equal(res.json.error, 'invalid_hidden');
+  }
+
+  // Item remains visible
+  const visible = await rawRequest(srv.port, 'GET', '/api/feedback');
+  assert.equal(visible.json.items.length, 1);
+
+  // Boolean true hides, numeric 0 unhides
+  const hideRes = await rawRequest(srv.port, 'PATCH', `/api/admin/feedback/${id}`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hidden: true }),
+  });
+  assert.equal(hideRes.status, 200);
+  assert.equal(hideRes.json.item.hidden, 1);
+
+  const unhideRes = await rawRequest(srv.port, 'PATCH', `/api/admin/feedback/${id}`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hidden: 0 }),
+  });
+  assert.equal(unhideRes.status, 200);
+  assert.equal(unhideRes.json.item.hidden, 0);
+});
+
+test('11. compose_uses_host_network_and_named_volume', async () => {
+  const composePath = path.resolve(import.meta.dirname, '..', 'compose.yaml');
+  const compose = await fs.readFile(composePath, 'utf8');
+  assert.match(compose, /network_mode:\s*host/);
+  assert.doesNotMatch(compose, /\.\/data:\/data/);
+  assert.match(compose, /tide-feedback-data:\/data/);
+  assert.doesNotMatch(compose, /^\s+TRUST_PROXY:\s*"true"/m);
+  assert.doesNotMatch(compose, /^\s+COOKIE_SECURE:\s*"true"/m);
+});
+
