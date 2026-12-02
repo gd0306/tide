@@ -76,7 +76,7 @@ import TideEnglishCore
             mode = .gemini
             do {
                 try await gemini.connect(api: api, instructions: instructions, history: history, initiallyMuted: initiallyMuted,
-                                         setupTimeout: reconnecting ? .seconds(6) : .seconds(20))
+                                         setupTimeout: reconnecting ? .milliseconds(GeminiReconnectPolicy.attemptTimeoutMS) : .seconds(20))
             }
             catch let error as GeminiLiveTransport.CapabilityError {
                 if requireGeminiLive { throw error }

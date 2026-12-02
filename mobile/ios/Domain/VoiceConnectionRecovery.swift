@@ -27,6 +27,7 @@ import Foundation
 
 public enum GeminiReconnectPolicy {
     public static let retryDelaysMS = [400, 2_000]
+    public static let attemptTimeoutMS = 10_000
 
     @MainActor public static func recover(
         wait: (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) },

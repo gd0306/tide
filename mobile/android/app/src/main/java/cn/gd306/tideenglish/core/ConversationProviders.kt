@@ -229,6 +229,7 @@ class HostedConversationBindings(private val scope: CoroutineScope, private val 
 
 internal object GeminiReconnectPolicy {
     val retryDelaysMS = listOf(400L, 2_000L)
+    const val attemptTimeoutMS = 10_000L
 
     suspend fun recover(
         wait: suspend (Long) -> Unit = { delay(it) },

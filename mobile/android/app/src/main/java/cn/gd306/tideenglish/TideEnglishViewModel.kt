@@ -1567,7 +1567,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             if (!inForeground || !isCurrent(route) || interruptedRecord()?.id != interrupted?.id) {
                 throw NativeVoiceException("Gemini voice settings or consent changed. Start a new conversation.")
             }
-            val connected = withTimeoutOrNull(6_000) {
+            val connected = withTimeoutOrNull(GeminiReconnectPolicy.attemptTimeoutMS) {
                 nativeVoice.connect(instructions, history, locale, initiallyMuted)
                 true
             }
