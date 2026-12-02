@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README-CN.md">简体中文</a> · <a href="https://tide.gd306.cn">Project Homepage</a>
+  <strong>English</strong> | <a href="README-CN.md">简体中文</a> · <a href="https://tide.gd306.cn">Project Homepage</a> · <a href="https://tide.gd306.cn/feedback.html">Feedback</a>
 </p>
 
 <p align="center">
@@ -34,13 +34,14 @@ The repository includes a **SwiftUI** iOS client, a **Jetpack Compose** Android 
 ## Screenshots
 
 <p align="center">
-  <a href="docs/assets/screenshots/ios/en/talk.png"><img src="docs/assets/screenshots/ios/en/talk.png" width="23%" alt="Conversation with bilingual captions" /></a>
-  <a href="docs/assets/screenshots/ios/en/themes.png"><img src="docs/assets/screenshots/ios/en/themes.png" width="23%" alt="Compact conversation theme grid" /></a>
-  <a href="docs/assets/screenshots/ios/en/vocabulary.png"><img src="docs/assets/screenshots/ios/en/vocabulary.png" width="23%" alt="Saved vocabulary with inline quick translation" /></a>
-  <a href="docs/assets/screenshots/ios/en/settings.png"><img src="docs/assets/screenshots/ios/en/settings.png" width="23%" alt="Model, interface language and theme settings" /></a>
+  <a href="docs/assets/screenshots/ios/en/talk.png"><img src="docs/assets/screenshots/ios/en/talk.png" width="19%" alt="Conversation with bilingual captions" /></a>
+  <a href="docs/assets/screenshots/ios/en/themes.png"><img src="docs/assets/screenshots/ios/en/themes.png" width="19%" alt="Compact conversation theme grid" /></a>
+  <a href="docs/assets/screenshots/ios/en/vocabulary.png"><img src="docs/assets/screenshots/ios/en/vocabulary.png" width="19%" alt="Saved vocabulary, correction notebook, and quick translation" /></a>
+  <a href="docs/assets/screenshots/ios/en/checkin.png"><img src="docs/assets/screenshots/ios/en/checkin.png" width="19%" alt="Daily voice check-in progress and monthly calendar" /></a>
+  <a href="docs/assets/screenshots/ios/en/settings.png"><img src="docs/assets/screenshots/ios/en/settings.png" width="19%" alt="Purpose-based model, interface language and theme settings" /></a>
 </p>
 <p align="center">
-  <sub>Left to right: Bilingual conversation · Curated themes · Vocabulary &amp; quick translation · Model &amp; appearance settings (Paper theme)</sub><br />
+  <sub>Left to right: Bilingual conversation · Curated themes · Vocabulary &amp; correction notebook · Daily voice check-in · Model &amp; appearance settings (Paper theme)</sub><br />
   <sub>👉 See <a href="README-CN.md#应用截图">Chinese interface screenshots</a> · <a href="docs/assets/screenshots/README.md">Capture reproduction details</a></sub>
 </p>
 
@@ -49,22 +50,26 @@ The repository includes a **SwiftUI** iOS client, a **Jetpack Compose** Android 
 ## Features
 
 - 🎙️ **Real-Time Voice Conversations**
-  - **Native Real-Time Audio**: Low-latency voice streaming using native WebRTC for OpenAI, and native WebSockets for GLM and Gemini.
-  - **Intelligent Fallback & Pause Control**: For text-centric models (such as DeepSeek or custom LLMs), the app gracefully falls back to on-device speech recognition, LLM text generation, and system offline text-to-speech (TTS), with configurable pause tiers before replies and keyboard typing always available.
+  - **Native Real-Time Audio**: Low-latency voice streaming using native WebRTC for OpenAI and native WebSockets for GLM and Gemini, preserving clean transcript turn boundaries.
+  - **Dual Voice Paths & Pause Control**: For DeepSeek, custom endpoints, or when you want your exact chosen text model for voice calls, switch to on-device speech recognition + text LLM + offline TTS with configurable 5 / 10 / 20 / 30s pause tiers and keyboard typing always available.
+- 📅 **Daily Voice Check-In & Monthly Calendar**
+  - Set a **5-minute** daily spoken-call goal tracked across all learning languages on your local calendar (deduplicating overlapping intervals and splitting calls across midnight), automatically confirming check-in once saved and updating your current streak.
+  - Browse a monthly check-in calendar, inspect daily call duration details, and jump straight into or back to a call—100% projected from local session records with zero cloud dependency.
+- 🔁 **In-Conversation Repair & Practical Practice**
+  - When a clear grammar or word-choice slip occurs, Tide focuses on at most one point per turn, models the natural phrasing, and gently invites you to repeat—accepting equivalent correct phrasing or a one-tap skip.
+  - Clear corrections auto-save with topic and surrounding dialogue context into the **Correction Notebook**, alongside **Daily 5-Minute Practice** and **Saved Expressions**; immediate retries count honestly as assisted practice rather than independent recall.
 - ⚡ **Inline Quick Translation**
-  - A compact search-and-translate bar pinned to the top of the vocabulary screen. Expands on tap to offer language pickers, swap, copy, and retry.
-  - Automatically translates after a brief typing pause (up to 2,000 characters). Operates strictly as a reference tool without altering your vocabulary mastery ratings or review stats.
-- 🤖 **Multi-Provider BYOK Integration**
-  - A unified settings screen to configure OpenAI, DeepSeek, Zhipu GLM, Google Gemini, or any OpenAI-compatible custom endpoint.
-  - API keys are encrypted and stored in secure local storage independently per provider. Changing an endpoint requires explicit renewed consent.
+  - A compact search-and-translate bar pinned to the top of Words. Auto-translates after a brief typing pause (up to 2,000 characters) using your dedicated Vocabulary Model without altering mastery ratings or review stats.
+- 🎛️ **Multi-Config & Purpose-Based Model Routing (BYOK)**
+  - Save multiple models per provider and custom OpenAI-compatible endpoints in one place, then assign separate **Voice Call** and **Vocabulary** models (following your default until pinned).
+  - API keys are encrypted independently per provider/endpoint; routing a purpose to a new provider requires explicit AI data consent.
 - 🎯 **Adaptive Bilingual Learning**
-  - Learning and explanation languages are configured independently, supporting bilingual subtitles across 11 languages.
-  - One-tap word lookup in context, automatic grammar corrections, personalized topic suggestions, and capability evidence tracking.
+  - Learning and explanation languages are configured independently across 11 languages, with one-tap contextual word lookup and bilingual history search.
 - 🎨 **Native Polish & Custom Themes**
   - Built purely with SwiftUI and Jetpack Compose for fluid animations and native responsiveness.
   - Includes **Paper**, **Midnight**, and **Grove** themes, with independent UI language settings (English or Chinese).
 - 💾 **Local-First Data & Backups**
-  - Complete control of your data: conversations, vocabulary cards, and review metrics can be exported and imported as JSON backups for easy migration between devices.
+  - Export and import conversations, vocabulary cards, saved expressions, contextual corrections, and call duration records as portable JSON backups—always excluding API keys and device model config lists.
 
 > [!NOTE]
 > **Compatibility & Audio Requirements**:
@@ -87,6 +92,7 @@ tide/
 │   └── android/             # Android client: Jetpack Compose, Kotlin core and Gradle project
 ├── server/
 │   ├── accounts/            # Standalone email-code authentication service (disabled by default)
+│   ├── feedback/            # Standalone website feedback board backend (Node 22 + SQLite)
 │   └── gateway/             # Optional hosted gateway service (disabled by default)
 ├── packages/
 │   ├── contracts/           # Cross-platform contract specifications

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong> · <a href="https://tide.gd306.cn">项目主页</a>
+  <a href="README.md">English</a> | <strong>简体中文</strong> · <a href="https://tide.gd306.cn">项目主页</a> · <a href="https://tide.gd306.cn/feedback.html">意见与建议</a>
 </p>
 
 <p align="center">
@@ -34,13 +34,14 @@
 ## 应用截图
 
 <p align="center">
-  <a href="docs/assets/screenshots/ios/zh-CN/talk.png"><img src="docs/assets/screenshots/ios/zh-CN/talk.png" width="23%" alt="双语字幕对话" /></a>
-  <a href="docs/assets/screenshots/ios/zh-CN/themes.png"><img src="docs/assets/screenshots/ios/zh-CN/themes.png" width="23%" alt="对话主题网格" /></a>
-  <a href="docs/assets/screenshots/ios/zh-CN/vocabulary.png"><img src="docs/assets/screenshots/ios/zh-CN/vocabulary.png" width="23%" alt="生词本与即时翻译" /></a>
-  <a href="docs/assets/screenshots/ios/zh-CN/settings.png"><img src="docs/assets/screenshots/ios/zh-CN/settings.png" width="23%" alt="模型与主题设置" /></a>
+  <a href="docs/assets/screenshots/ios/zh-CN/talk.png"><img src="docs/assets/screenshots/ios/zh-CN/talk.png" width="19%" alt="双语字幕对话" /></a>
+  <a href="docs/assets/screenshots/ios/zh-CN/themes.png"><img src="docs/assets/screenshots/ios/zh-CN/themes.png" width="19%" alt="对话主题网格" /></a>
+  <a href="docs/assets/screenshots/ios/zh-CN/vocabulary.png"><img src="docs/assets/screenshots/ios/zh-CN/vocabulary.png" width="19%" alt="生词本、纠错本与即时翻译" /></a>
+  <a href="docs/assets/screenshots/ios/zh-CN/checkin.png"><img src="docs/assets/screenshots/ios/zh-CN/checkin.png" width="19%" alt="每日语音打卡与月度日历" /></a>
+  <a href="docs/assets/screenshots/ios/zh-CN/settings.png"><img src="docs/assets/screenshots/ios/zh-CN/settings.png" width="19%" alt="多模型用途与外观设置" /></a>
 </p>
 <p align="center">
-  <sub>从左至右：双语对话 · 丰富主题 · 词汇与即时翻译 · 模型与外观设置（夜读 Midnight 深色主题）</sub><br />
+  <sub>从左至右：双语对话 · 丰富主题 · 词汇与纠错本 · 每日语音打卡 · 多模型与外观设置（夜读 Midnight 深色主题）</sub><br />
   <sub>👉 查看 <a href="README.md#screenshots">英文界面截图</a> · <a href="docs/assets/screenshots/README.md">截图拍摄与复现说明</a></sub>
 </p>
 
@@ -49,22 +50,26 @@
 ## 核心特性
 
 - 🎙️ **实时语音与对话练习**
-  - **原生超低延迟语音**：支持 OpenAI WebRTC、GLM 与 Gemini WebSocket 原生实时音频对话。
-  - **智能语音降级与停顿调节**：对于 DeepSeek 等纯文本模型，自动降级为「端侧语音识别 + 文本模型生成 + 系统 TTS 离线朗读」；支持自由调节回复前停顿时长，在设备不支持语音的环境下自动保留文字输入。
+  - **原生超低延迟语音**：支持 OpenAI WebRTC、GLM 与 Gemini WebSocket 原生实时音频对话，清晰保持转写回合边界。
+  - **双语音路径与停顿调节**：支持 DeepSeek 或任意 OpenAI 兼容纯文本端点，亦可主动选择「设备语音识别 + 文本模型生成 + 系统离线 TTS」路径；提供 5 / 10 / 20 / 30 秒四档接话等待，并随时支持键盘输入。
+- 📅 **每日语音打卡与月度日历**
+  - 设定每日 **5 分钟** 语音通话目标，按当地自然日跨学习语种自动累计实际接通的语音时长（自动去重叠与跨零点切分），达标即自动保存确认打卡并点亮连续打卡天数（Streak）。
+  - 提供月度打卡日历、单日通话时长回看与一键进入/返回通话入口，数据完全基于本地学习记录投影计算，随 JSON 备份迁移，无需账号或云同步。
+- 🔁 **对话内当场纠错重说与日常练习**
+  - 对话中出现明确语法或用词错误时，每轮最多聚焦一处给出示范并温和邀请当场重说（接受等价正确表达，也支持随时跳过继续原话题）。
+  - 明确纠错自动带话题与相邻对话上下文归档至**纠错本**，配合**今日五分钟练习**与**收藏表达**形成实用复习闭环；当场跟读严谨计作辅助练习（assisted），不虚高独立掌握度。
 - ⚡ **词汇页即时翻译**
-  - 词汇列表顶部提供常驻紧凑翻译框，展开时提供语言选择、互换、复制与重试工具，输入停顿后自动翻译（单次最高 2,000 字符）。
-  - 纯粹作为辅助查询工具，即查即用，不影响生词掌握度与复习进度统计。
-- 🤖 **主流大模型自由切换 (BYOK)**
-  - 统一的设置中心，集中管理 OpenAI、DeepSeek、智谱 GLM、Google Gemini 或任何兼容 OpenAI 协议的自定义 Endpoint。
-  - 密钥独立隔离加密保存在本地钥匙串/加密存储中，变更请求地址时需重新授权确认。
+  - 词汇列表顶部提供常驻紧凑翻译框，展开时提供语言选择、互换、复制与重试工具，输入停顿后自动翻译（单次最高 2,000 字符），可由独立的词汇释义模型响应，不影响生词掌握度与复习进度统计。
+- 🎛️ **多模型配置与按用途选择 (BYOK)**
+  - 在「设置 → 模型与 API 密钥」集中保存多套服务商模型与自定义端点，分别指定「语音通话模型」与「词汇释义模型」（默认跟随当前模型，手动指定后互不覆盖）。
+  - 密钥按服务商/端点独立隔离加密保存，首次将某项用途切换给新服务商前需显式确认 AI 数据处理许可。
 - 🎯 **自适应双语教学**
-  - 学习语言（如西语、日语）与释义母语（如中文、英文）完全独立解耦，支持 11 种语言双语字幕。
-  - 交互式轻触查词、语境释义、即时语法纠错、学习目标追踪与能力评级，各语种学习记录互不干扰。
+  - 学习语言（如西语、日语）与释义母语（如中文、英文）完全独立解耦，支持 11 种语言双语字幕、轻触查词与历史双语搜索，各语种学习记录互不干扰。
 - 🎨 **原生质感与多主题定制**
   - 纯原生 UI 编写（iOS SwiftUI + Android Compose），极致流畅动效。
   - 内置 **纸页（Paper）**、**夜读（Midnight）** 与 **林间（Grove）** 三款精致主题，支持中/英双语界面。
 - 💾 **本地优先与自由备份**
-  - 数据 100% 掌握在自己手中。提供完备的 JSON 备份导出与导入恢复功能，方便在设备间自由迁移。
+  - 数据 100% 掌握在自己手中。提供完备的 JSON 备份导出与导入恢复功能（含对话、词汇、收藏表达、纠错本与语音通话时长记录，不含 API Key 与设备模型配置列表）。
 
 > [!NOTE]
 > **兼容性与运行提示**：
@@ -87,6 +92,7 @@ tide/
 │   └── android/             # Android 客户端：Jetpack Compose、Kotlin 核心与 Gradle 工程
 ├── server/
 │   ├── accounts/            # 独立邮箱验证码与账户服务（默认关闭）
+│   ├── feedback/            # 官网意见与建议独立后端（Node 22 + SQLite）
 │   └── gateway/             # 可选托管网关服务（默认关闭）
 ├── packages/
 │   ├── contracts/           # 跨端共享的数据与协议规范

@@ -33,8 +33,8 @@
             root.style.colorScheme = resolved;
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261202-1">
-    <script src="app.js?v=20261202-1" defer></script>
+    <link rel="stylesheet" href="style.css?v=20261202-2">
+    <script src="app.js?v=20261202-2" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main"><span data-i18n="skipLink">跳到主要内容</span></a>
@@ -98,8 +98,8 @@
                     <h1 data-i18n="heroTitle">自然对话，
 是最好的语言老师。</h1>
 
-                    <p data-i18n="heroDesc" class="hero-description">实时双语语音对话、当场纠错重说与按用途选模型。
-自带 API Key，所有学习记录与纠错本完全留在本地设备。</p>
+                    <p data-i18n="heroDesc" class="hero-description">实时双语语音对话、当场纠错重说、每日 5 分钟语音打卡与按用途选模型。
+自带 API Key，所有学习记录与打卡日历完全留在本地设备。</p>
 
                     <div class="hero-actions">
                         <a class="button" href="#install">
@@ -150,6 +150,9 @@
                                 </button>
                                 <button type="button" role="tab" aria-selected="false" aria-controls="stage-preview" id="stage-tab-2" data-stage="2" tabindex="-1">
                                     <span data-i18n="tabWords">词汇速译</span>
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" aria-controls="stage-preview" id="stage-tab-3" data-stage="3" tabindex="-1">
+                                    <span data-i18n="tabCheckIn">每日打卡</span>
                                 </button>
                             </div>
                             <p id="stage-caption" aria-live="polite" data-i18n="captionTalk">11 种语言双语字幕，发现明确错误自动示范并邀请当场重说。</p>
@@ -276,6 +279,41 @@
                                     <span class="repair-mini-pill" data-i18n="repairActJump">跳回原对话</span>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bento 1.75: Daily Voice Check-In & Streak Calendar (Span 12) -->
+                <div class="bento-card bento-col-12 launcher-bento checkin-bento reveal-item">
+                    <div class="media-frame phone-showcase">
+                        <button class="image-button" type="button" data-zoom aria-label="查看大图 / Enlarge">
+                            <img
+                                src="assets/screenshots/zh-CN/checkin.png"
+                                data-shot="checkin"
+                                alt="潮语每日语音打卡与月度日历界面"
+                                data-i18n-alt="checkInAlt"
+                                width="1206"
+                                height="2622"
+                                loading="lazy"
+                            >
+                            <span class="zoom-mark" aria-hidden="true">+</span>
+                        </button>
+                    </div>
+
+                    <div class="launcher-copy">
+                        <span class="bento-eyebrow" data-i18n="checkInEyebrow">DAILY VOICE CHECK-IN</span>
+                        <h3 data-i18n="checkInTitle">每天开口 5 分钟，
+把坚持变成看得见的日历。</h3>
+                        <p data-i18n="checkInDesc">新增原生「打卡」标签页，按当地自然日跨语种自动累计实际接通的语音通话时长，说满 5 分钟即在落盘后自动确认当日打卡并点亮连续天数，无需手动签到或云端账号。</p>
+                        <ul class="simple-list">
+                            <li data-i18n="checkInLi1">多段通话自动去重叠累加、跨零点按自然日切分，随时实时查看今日进度环与剩余时长。</li>
+                            <li data-i18n="checkInLi2">支持翻月浏览打卡日历并点按任意日期查看当天通话时长与达标状态，一键进入或返回通话。</li>
+                            <li data-i18n="checkInLi3">打卡记录直接由本地会话历史投影生成，随 JSON 备份安全迁移，保持 100% 本地优先。</li>
+                        </ul>
+                        <div class="mini-chips">
+                            <span data-i18n="checkInChip1">每日 5 分钟目标</span>
+                            <span data-i18n="checkInChip2">跨语种共享累计</span>
+                            <span data-i18n="checkInChip3">月历与连续天数</span>
                         </div>
                     </div>
                 </div>
@@ -428,10 +466,10 @@
 
                 <article class="gesture-card reveal-item">
                     <div class="gesture-header">
-                        <span class="gesture-icon-pill">Practice</span>
-                        <h4 data-i18n="cap5Title">今日五分钟与 11 语种</h4>
+                        <span class="gesture-icon-pill">Check-in</span>
+                        <h4 data-i18n="cap5Title">每日打卡与 11 语种双语</h4>
                     </div>
-                    <p data-i18n="cap5Desc">每日五分钟练习、收藏表达、历史双语搜索，支持 11 种学习与释义语言自由互配。</p>
+                    <p data-i18n="cap5Desc">每日 5 分钟语音打卡与月度日历、今日五分钟练习、收藏表达与 11 语种自由互配。</p>
                 </article>
 
                 <article class="gesture-card reveal-item">

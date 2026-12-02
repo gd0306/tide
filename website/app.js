@@ -18,8 +18,8 @@ const translations = {
         en: "Speak naturally.\nLearn by talking."
     },
     heroDesc: {
-        zh: "实时双语语音对话、当场纠错重说与按用途选模型。\n自带 API Key，所有学习记录与纠错本完全留在本地设备。",
-        en: "Real-time bilingual voice dialogue, guided in-conversation repair, and purpose-based model routing. Bring your own API key—100% local-first."
+        zh: "实时双语语音对话、当场纠错重说、每日 5 分钟语音打卡与按用途选模型。\n自带 API Key，所有学习记录与打卡日历完全留在本地设备。",
+        en: "Real-time bilingual voice dialogue, guided in-conversation repair, 5-minute daily voice check-ins, and purpose-based model routing. Bring your own API key—100% local-first."
     },
     heroPrimaryCta: { zh: "AI Agent 一键安装", en: "Install via AI Agent" },
     heroSecondaryCta: { zh: "浏览 GitHub 源码", en: "View on GitHub" },
@@ -27,9 +27,10 @@ const translations = {
         zh: "iOS / Android 原生客户端 · 本地优先 · BYOK · MIT 开源",
         en: "Native iOS & Android · Local-First · BYOK · MIT Open Source"
     },
-    tabTalk: { zh: "实时对话", en: "Live Dialogue" },
+    tabTalk: { zh: "实时对话", en: "Dialogue" },
     tabThemes: { zh: "主题网格", en: "Topics" },
     tabWords: { zh: "词汇速译", en: "Words" },
+    tabCheckIn: { zh: "每日打卡", en: "Check-in" },
     captionTalk: {
         zh: "11 种语言双语字幕，发现明确错误自动示范并邀请当场重说。",
         en: "Bilingual captions across 11 languages with live voice and guided in-dialogue correction."
@@ -41,6 +42,10 @@ const translations = {
     captionWords: {
         zh: "生词本搭配顶部紧凑即时翻译，即查即用不污染复习数据。",
         en: "Saved vocabulary paired with inline quick translation that stays independent of review stats."
+    },
+    captionCheckIn: {
+        zh: "每日 5 分钟语音通话打卡，跨语种自动累计时长并点亮连续打卡日历。",
+        en: "5-minute daily voice check-in with cross-language call tracking and a monthly streak calendar."
     },
     expTitle: {
         zh: "沉浸开口，\n把每一次对话变成积累。",
@@ -122,6 +127,31 @@ const translations = {
     repairActRecall: { zh: "场景回忆", en: "Recall prompt" },
     repairActRehearse: { zh: "再次口语重练", en: "Rehearse aloud" },
     repairActJump: { zh: "跳回原对话", en: "Jump to source" },
+    checkInAlt: { zh: "潮语每日语音打卡与月度日历界面", en: "Tide daily voice check-in and monthly calendar" },
+    checkInEyebrow: { zh: "DAILY VOICE CHECK-IN", en: "DAILY VOICE CHECK-IN" },
+    checkInTitle: {
+        zh: "每天开口 5 分钟，\n把坚持变成看得见的日历。",
+        en: "Speak 5 minutes a day.\nWatch your streak grow."
+    },
+    checkInDesc: {
+        zh: "新增原生「打卡」标签页，按当地自然日跨语种自动累计实际接通的语音通话时长，说满 5 分钟即在落盘后自动确认当日打卡并点亮连续天数，无需手动签到或云端账号。",
+        en: "A dedicated native Check-in tab tracks connected voice call time across all learning languages on your local calendar, confirming your 5-minute daily goal automatically once saved—no manual taps or cloud accounts."
+    },
+    checkInLi1: {
+        zh: "多段通话自动去重叠累加、跨零点按自然日切分，随时实时查看今日进度环与剩余时长。",
+        en: "Merges multiple calls per day without double-counting, splits sessions cleanly across midnight, and shows live progress."
+    },
+    checkInLi2: {
+        zh: "支持翻月浏览打卡日历并点按任意日期查看当天通话时长与达标状态，一键进入或返回通话。",
+        en: "Browse past months, tap any date for its exact call duration, and jump straight into or back to your conversation."
+    },
+    checkInLi3: {
+        zh: "打卡记录直接由本地会话历史投影生成，随 JSON 备份安全迁移，保持 100% 本地优先。",
+        en: "Computed directly from local session records and preserved in portable JSON backups—100% local-first."
+    },
+    checkInChip1: { zh: "每日 5 分钟目标", en: "5-min daily goal" },
+    checkInChip2: { zh: "跨语种共享累计", en: "Shared across langs" },
+    checkInChip3: { zh: "月历与连续天数", en: "Calendar & streak" },
     bento2Eyebrow: { zh: "QUICK TRANSLATION", en: "QUICK TRANSLATION" },
     bento2Title: { zh: "词汇页即时翻译", en: "Inline Quick Translation" },
     bento2Desc: {
@@ -201,10 +231,10 @@ const translations = {
         zh: "明确错误自动示范并邀请当场重说，带相邻上下文归档至纠错本，支持跳过与等价表达。",
         en: "Gentle in-dialogue correction and repeat invitation with auto-archived contextual review cards."
     },
-    cap5Title: { zh: "今日五分钟与 11 语种", en: "Daily 5-Min & 11 Langs" },
+    cap5Title: { zh: "每日打卡与 11 语种双语", en: "Check-In & 11 Langs" },
     cap5Desc: {
-        zh: "每日五分钟练习、收藏表达、历史双语搜索，支持 11 种学习与释义语言自由互配。",
-        en: "Daily 5-minute sessions, saved expressions, bilingual history search, and 11 decoupled languages."
+        zh: "每日 5 分钟语音打卡与月度日历、今日五分钟练习、收藏表达与 11 语种自由互配。",
+        en: "5-minute daily voice check-ins with streak calendar, daily practice, saved expressions, and 11 languages."
     },
     cap6Title: { zh: "共享契约与数据可靠", en: "Verified Contracts" },
     cap6Desc: {
@@ -337,7 +367,8 @@ const themeLabels = {
 const stageData = [
     { shot: "talk", captionKey: "captionTalk", altKey: "tabTalk" },
     { shot: "themes", captionKey: "captionThemes", altKey: "themesAlt" },
-    { shot: "vocabulary", captionKey: "captionWords", altKey: "vocabAlt" }
+    { shot: "vocabulary", captionKey: "captionWords", altKey: "vocabAlt" },
+    { shot: "checkin", captionKey: "captionCheckIn", altKey: "checkInAlt" }
 ];
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -503,7 +534,7 @@ function selectStage(index) {
     }
 
     if (triggerFieldPulse) {
-        triggerFieldPulse(activeStage === 1 ? "warm" : activeStage === 2 ? "mint" : "default");
+        triggerFieldPulse(activeStage === 1 || activeStage === 3 ? "warm" : activeStage === 2 ? "mint" : "default");
     }
 }
 

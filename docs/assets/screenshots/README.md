@@ -1,13 +1,13 @@
 # README screenshots
 
-All eight screenshots were captured on 6 November 2026 from the renamed Tide iOS simulator build, version 1.0 (1), on a dedicated iPhone 17 running iOS 27.0. They show the current Tide / 潮语 brand, including conversation, themes, vocabulary and settings in both interface languages.
+All ten screenshots were captured on 2 December 2026 from the Tide iOS simulator build, version 1.0 (1), on a dedicated iPhone 17 running iOS 27.0. They show the current Tide / 潮语 brand, including conversation, themes, vocabulary (with saved expressions, correction notebook, and quick translation), daily voice check-in, and model/theme settings in both interface languages.
 
 | Directory | Interface | Theme | Screens |
 | --- | --- | --- | --- |
-| `ios/en/` | English | Paper | Conversation, themes, vocabulary with quick translation, settings |
-| `ios/zh-CN/` | Chinese | Midnight | Conversation, themes, vocabulary with quick translation, settings |
+| `ios/en/` | English | Paper | Conversation, themes, vocabulary & quick translation, daily check-in, settings |
+| `ios/zh-CN/` | Chinese | Midnight | Conversation, themes, vocabulary & quick translation, daily check-in, settings |
 
-These are unedited captures of the native application. Conversation and theme examples use Spanish learning with English explanations. Vocabulary examples use English learning with Simplified Chinese definitions. All content comes from the app's existing offline preview fixtures, with an in-memory learning store. Account sign-in is disabled in the default settings captures. The speaking indicator is a simulated UI state; no microphone recording, live model call, real credential or personal learning record was used.
+These are unedited captures of the native application. Conversation and theme examples use Spanish learning with English explanations. Vocabulary examples use English learning with Simplified Chinese definitions. Daily check-in examples use local offline call-duration fixtures across recent days. All content comes from the app's existing offline preview fixtures, with an in-memory learning store. Account sign-in is disabled in the default settings captures. The speaking indicator is a simulated UI state; no microphone recording, live model call, real credential or personal learning record was used.
 
 The images demonstrate the iOS interface. They do not represent Android screenshots or a new live voice verification.
 
@@ -15,7 +15,7 @@ The images demonstrate the iOS interface. They do not represent Android screensh
 
 Build a Debug simulator application using [the build guide](../../development/build-and-test.md). Create and boot a dedicated iPhone simulator, then install `.build/ios/Build/Products/Debug-iphonesimulator/TideEnglish.app` using `xcrun simctl install`. Always explicitly name your dedicated simulator UUID so other simulators and phones remain unchanged.
 
-Launch `cn.gd306.tideenglish.ios` with these arguments:
+Launch the built simulator app bundle with these arguments:
 
 ```text
 --preview
@@ -25,8 +25,8 @@ Launch `cn.gd306.tideenglish.ios` with these arguments:
 --screenshot=conversation
 ```
 
-Use `themes`, `words` or `settings` for the other `--screenshot` values. Add `--preview-vocabulary` for the words screen to populate the English/Chinese definition fixtures. For Chinese captures, use `--preview-interface-language=chinese` and `--preview-interface-theme=midnight`.
+Use `themes`, `words`, `checkIn` or `settings` for the other `--screenshot` values. Add `--preview-vocabulary` for the words screen to populate the English/Chinese definition fixtures. For Chinese captures, use `--preview-interface-language=chinese` and `--preview-interface-theme=midnight`.
 
-Normalize the dedicated simulator's status bar with `xcrun simctl status_bar ... override` if desired. Wait until startup, sheet animations and preview definitions have finished rendering, then capture with `xcrun simctl io ... screenshot`. Inspect each image before updating the README, and shut down your dedicated simulator afterward.
+Normalize the dedicated simulator's status bar with `xcrun simctl status_bar ... override` if desired. Wait until startup, sheet animations and preview fixtures have finished rendering, then capture with `xcrun simctl io ... screenshot`. Inspect each image before updating the README, and shut down your dedicated simulator afterward.
 
 Images remain at their native 1206 × 2622 resolution. The README scales them for display and links to the full-size PNGs. File sizes and SHA-256 values are recorded in [manifest.json](manifest.json).

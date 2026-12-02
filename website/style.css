@@ -769,6 +769,11 @@ img {
     transform: translate(-50%, -50%) scale(0.96);
 }
 
+.hero-art[data-active-stage="3"] .stage-aura {
+    background: var(--aura-1);
+    transform: translate(-50%, -50%) scale(1.04);
+}
+
 .stage-orbit-ring {
     position: absolute;
     top: 44%;
@@ -1049,6 +1054,10 @@ img {
     grid-template-columns: 1.15fr 0.85fr;
     gap: 44px;
     align-items: center;
+}
+
+.checkin-bento {
+    grid-template-columns: 0.85fr 1.15fr;
 }
 
 .repair-bento {
@@ -2242,6 +2251,12 @@ html[data-theme="light"] .repair-quote mark.is-ok {
 
     #stage-preview {
         min-height: 380px;
+    }
+
+    .material-tabs button {
+        padding: 6px 11px;
+        font-size: 12px;
+        white-space: nowrap;
     }
 
     .bento-col-6,

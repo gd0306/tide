@@ -1,6 +1,6 @@
 {
-  "capturedOn": "2026-11-06",
-  "updatedOn": "2026-11-06",
+  "capturedOn": "2026-12-02",
+  "updatedOn": "2026-12-02",
   "platform": "iOS Simulator",
   "device": "iPhone 17",
   "runtime": "iOS 27.0",
@@ -8,68 +8,84 @@
   "data": "offline preview fixtures",
   "images": [
     {
+      "path": "ios/en/checkin.png",
+      "width": 1206,
+      "height": 2622,
+      "bytes": 233272,
+      "sha256": "b7a4af5b028e36523468e5c3ed57e8c4ffcc92fdf6a94d6a21a981ebe83e7a5f",
+      "capturedOn": "2026-12-02"
+    },
+    {
       "path": "ios/en/settings.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 265625,
-      "sha256": "525a39c9bc5826eb36d1575f04ca120d9400c1ff2341bd13274d081a5bf37994",
-      "capturedOn": "2026-11-06"
+      "bytes": 275420,
+      "sha256": "558ca817ec1a82c55fa6c59d7921ec9e190dec0a1f77ff8f81ff95e097934476",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/en/talk.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 198853,
-      "sha256": "0e71b340b7b1e5fb3026495c290850d66b662ca65084a6b238776ff58d914c31",
-      "capturedOn": "2026-11-06"
+      "bytes": 208825,
+      "sha256": "4cb3f2d7a1fced52d798d311324ee2b8813cdebb83db64c31d15dda38b2225c0",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/en/themes.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 254608,
-      "sha256": "e02779c65229ed85c00d1c9a811b3c3715d86143e60c9d471b29735ce3043a90",
-      "capturedOn": "2026-11-06"
+      "bytes": 259551,
+      "sha256": "57a31ffaf92000500731d4c57cd33458955eb3efecc323d6eb6a12add5eb0670",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/en/vocabulary.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 271506,
-      "sha256": "1b60ecca86fb2c8d8772de44ec3df2260ce90e71cc0a5a3cd55f9ec88043afd8",
-      "capturedOn": "2026-11-06"
+      "bytes": 272186,
+      "sha256": "531aebf68ce800113776da90b9df0b849c697a0be42ad71a28f126d27523181c",
+      "capturedOn": "2026-12-02"
+    },
+    {
+      "path": "ios/zh-CN/checkin.png",
+      "width": 1206,
+      "height": 2622,
+      "bytes": 211339,
+      "sha256": "2aa2cc8942437a1b2b6204fdeda6edb078d1a6bab0f8c58b577e2a456322e0bf",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/zh-CN/settings.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 255555,
-      "sha256": "8d4ebb3e0a294ff59e2ef12c5315206d8dc1746d51aebc6143859dd502288be1",
-      "capturedOn": "2026-11-06"
+      "bytes": 306240,
+      "sha256": "bc6cea6ab55f32fcfc84bb8be1e2a3ca8d8d64876b9aa373d73391526f0c8ab8",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/zh-CN/talk.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 198833,
-      "sha256": "b651a615a66237995cf97a4d0b72a86b4d5b2ab81bcf2e565b5e9849a083f1ce",
-      "capturedOn": "2026-11-06"
+      "bytes": 202271,
+      "sha256": "997d807c68968bca6d9e7b4cf632c278042af341a81d1134370fd9b090aadd0c",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/zh-CN/themes.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 264670,
-      "sha256": "7aaf27974996d929b05b2217260c88513518ab88d0c4a818a6ad0023f0d32fa9",
-      "capturedOn": "2026-11-06"
+      "bytes": 267738,
+      "sha256": "3f43f2f8b37ae1e1cb82719426244d4b49a29f7b3b261ad8f06b9f556b475ee5",
+      "capturedOn": "2026-12-02"
     },
     {
       "path": "ios/zh-CN/vocabulary.png",
       "width": 1206,
       "height": 2622,
-      "bytes": 259927,
-      "sha256": "0a11c66c10bc8fe3d32162f99a30d55d3ef3dbef5189e4f2d46758c63574da00",
-      "capturedOn": "2026-11-06"
+      "bytes": 257875,
+      "sha256": "2e4eb29fa1813c5c95e3126af1c74190e8bb6c5403752c28d4104158c4e3dea8",
+      "capturedOn": "2026-12-02"
     }
   ]
 }
