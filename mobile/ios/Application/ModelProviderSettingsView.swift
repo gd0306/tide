@@ -126,7 +126,7 @@ struct ModelProviderSettingsView: View {
                         .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
                 }
                 if configuration.provider == .gemini {
-                    Text(UI("Gemini Live connections may stop after about 10 minutes. Your conversation is saved; start a new conversation to continue."))
+                    Text(UI("Gemini Live connections may stop after about 10 minutes. If a connection drops, Tide tries to continue from your saved conversation."))
                         .font(.footnote).foregroundStyle(TideEnglishColor.secondary)
                     Text(UI("Live learning-plan updates apply at your next conversation."))
                         .font(.footnote).foregroundStyle(TideEnglishColor.secondary)

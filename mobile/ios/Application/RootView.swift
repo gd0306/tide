@@ -267,7 +267,7 @@ struct TalkView: View {
         .sheet(item: $lookup) { item in LookupView(item: item, coordinator: coordinator) }
     }
     private func talkContent(scrollPage: Bool, compact: Bool) -> some View {
-        let hasLongPassage = coordinator.assistantPassage != nil &&
+        let hasLongPassage = coordinator.displayedAssistantPassage != nil &&
             (coordinator.caption.count > 60 || coordinator.language.id == "zh")
         return VStack(alignment: .leading, spacing: 0) {
             let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
@@ -321,7 +321,7 @@ struct TalkView: View {
     }
     private func captionArea(scrollPage: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if coordinator.assistantPassage == nil && !scrollPage {
+            if coordinator.displayedAssistantPassage == nil && !scrollPage {
                 VStack(alignment: .leading, spacing: 14) {
                     targetPassage
                     if coordinator.store.preferences.meaningVisible { meaningPassage }
@@ -336,7 +336,7 @@ struct TalkView: View {
                         .accessibilityIdentifier("meaning-passage-scroll")
                 }
             }
-            if let user = coordinator.userPassage {
+            if let user = coordinator.displayedSession?.passages.last(where: { $0.speaker == .user }) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(UI("YOU")).font(.system(.caption2, design: .rounded, weight: .medium))
                     Text(String(user.text.suffix(160))).font(.caption).lineLimit(1)
@@ -368,7 +368,7 @@ struct TalkView: View {
     }
     private var targetPassage: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(linkedCaption).font(.system(coordinator.assistantPassage == nil ? .largeTitle : .title2, design: coordinator.assistantPassage == nil ? .serif : .default, weight: .medium))
+            Text(linkedCaption).font(.system(coordinator.displayedAssistantPassage == nil ? .largeTitle : .title2, design: coordinator.displayedAssistantPassage == nil ? .serif : .default, weight: .medium))
                 .tracking(-0.5).multilineTextAlignment(.leading).tint(TideEnglishColor.ink)
                 .environment(\.openURL, OpenURLAction { url in
                     guard url.scheme == "tideenglish-word", let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let word = components.queryItems?.first?.value else { return .discarded }
@@ -379,7 +379,7 @@ struct TalkView: View {
     }
     private var meaningPassage: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(coordinator.assistantPassage == nil ? MeaningLanguages.greeting(in: coordinator.store.preferences.meaningLanguage) : !coordinator.meaning.isEmpty ? coordinator.meaning : coordinator.translating ? UI("Finding the meaning…") : "")
+            Text(coordinator.displayedAssistantPassage == nil ? MeaningLanguages.greeting(in: coordinator.store.preferences.meaningLanguage) : !coordinator.meaning.isEmpty ? coordinator.meaning : coordinator.translating ? UI("Finding the meaning…") : "")
                 .font(.subheadline).foregroundStyle(TideEnglishColor.secondary).multilineTextAlignment(.leading)
                 .accessibilityIdentifier("meaning-caption")
             if let error = coordinator.meaningError {
@@ -395,14 +395,14 @@ struct TalkView: View {
     private func followingPassage<Content: View>(text: String, isMeaning: Bool = false, @ViewBuilder content: @escaping () -> Content) -> some View {
         let following = Binding(get: { isMeaning ? coordinator.meaningCaptionFollowing : coordinator.targetCaptionFollowing },
                                 set: { if isMeaning { coordinator.meaningCaptionFollowing = $0 } else { coordinator.targetCaptionFollowing = $0 } })
-        return FollowingPassage(passageID: coordinator.session.map { $0.id.uuidString + ":" + (coordinator.assistantPassage?.id ?? "") },
+        return FollowingPassage(passageID: coordinator.displayedSession.map { $0.id.uuidString + ":" + (coordinator.displayedAssistantPassage?.id ?? "") },
                                 text: text, content: content, following: following)
     }
     private var linkedCaption: AttributedString {
         var result = AttributedString()
         for segment in CaptionWords.segments(coordinator.caption, languageID: coordinator.language.id) {
             var part = AttributedString(segment.text)
-            if coordinator.assistantPassage != nil, let word = segment.lookup {
+            if coordinator.displayedAssistantPassage != nil, let word = segment.lookup {
                 var components = URLComponents(); components.scheme = "tideenglish-word"; components.host = "lookup"
                 components.queryItems = [URLQueryItem(name: "word", value: word)]
                 part.link = components.url
@@ -433,12 +433,12 @@ struct TalkView: View {
                 HStack(spacing: 9) {
                     if coordinator.state == .connecting || coordinator.state == .closing { ProgressView().tint(TideEnglishColor.onAccent) }
                     else { Image(systemName: coordinator.isMuted && coordinator.state == .active ? "mic.slash" : "mic").font(.system(size: 20, weight: .medium)) }
-                    Text(UI(coordinator.state == .active ? (coordinator.isMuted ? "Unmute" : "Mute") : coordinator.state == .connecting ? "Connecting…" : coordinator.state == .closing ? "Ending…" : "Start practice"))
+                    Text(UI(coordinator.state == .active ? (coordinator.isMuted ? "Unmute" : "Mute") : coordinator.state == .connecting ? (coordinator.isReconnecting ? "Reconnecting…" : "Connecting…") : coordinator.state == .closing ? "Ending…" : "Start practice"))
                         .font(.callout.weight(.semibold)).multilineTextAlignment(.center)
                 }.padding(.horizontal, 14).frame(width: stacked ? nil : 174).frame(minHeight: 60)
             }.buttonStyle(ConversationButtonStyle()).padding(.bottom, stacked ? 0 : 18)
                 .disabled(coordinator.state == .connecting || coordinator.state == .closing)
-                .accessibilityLabel(UI(coordinator.state == .active ? (coordinator.isMuted ? "Unmute microphone" : "Mute microphone") : "Start conversation"))
+                .accessibilityLabel(UI(coordinator.state == .active ? (coordinator.isMuted ? "Unmute microphone" : "Mute microphone") : coordinator.isReconnecting ? "Reconnecting…" : "Start conversation"))
                 .accessibilityIdentifier("start-conversation")
             Button { if coordinator.isRunning { coordinator.end() } else { transcript = coordinator.session } } label: {
                 labelLayout {

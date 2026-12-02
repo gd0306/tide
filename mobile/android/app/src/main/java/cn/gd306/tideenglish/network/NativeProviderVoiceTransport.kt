@@ -1,5 +1,6 @@
 package cn.gd306.tideenglish.network
 
+import cn.gd306.tideenglish.core.GeminiReconnectPolicy
 import cn.gd306.tideenglish.core.ReleaseModelPolicy
 import cn.gd306.tideenglish.core.GEMINI_LIVE_BASE
 import cn.gd306.tideenglish.core.GEMINI_LIVE_MODEL
@@ -24,7 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineScope,
  private val configuration:()->ProviderConfiguration,private val credential:(ProviderConfiguration)->String?, private val policy: ReleaseModelPolicy) {
  var onEvent:((JsonObject)->Unit)?=null
- var onFailure:((String)->Unit)?=null
+ var onFailure: ((String, Boolean) -> Unit)? = null
  var onLevels:((Double,Double)->Unit)?=null
  var onCapability:((String)->Unit)?=null
  private var reportedFinishInput = false
@@ -37,14 +38,16 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
  private var instructions=""
  private var selected:ProviderConfiguration?=null
  private var startup:CompletableDeferred<Unit>?=null
+ private var startupFailure: NativeVoiceException? = null
  private var initialHistory=JsonArray(emptyList())
  private var historyReady:CompletableDeferred<Unit>?=null
  private val pendingHistory=mutableSetOf<String>()
  var started=false;private set
  var isMuted=false;private set
  val canUpdateInstructions get() = selected?.provider == ModelProvider.GLM
- suspend fun connect(instructions:String,history:JsonArray=JsonArray(emptyList()),language:String?=null)=withContext(Dispatchers.Main.immediate) {
-  disconnect();isMuted=false;val epoch=attempt
+ suspend fun connect(instructions: String, history: JsonArray = JsonArray(emptyList()), language: String? = null,
+                     initiallyMuted: Boolean = false) = withContext(Dispatchers.Main.immediate) {
+  disconnect();isMuted=initiallyMuted;val epoch=attempt
   val config=configuration().validated();require(config.provider in listOf(ModelProvider.GLM,ModelProvider.GEMINI))
   policy.requireChat(config)
   if (!policy.permitsNative(config)) throw NativeVoiceException("Native voice is unavailable in this release.", true)
@@ -62,7 +65,9 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    override fun onMessage(webSocket:WebSocket,text:String) { scope.launch(Dispatchers.Main.immediate) { consume(epoch,text) } }
    override fun onMessage(webSocket:WebSocket,bytes:okio.ByteString) { if(bytes.size<=262144) onMessage(webSocket,bytes.utf8()) else fail(epoch,NativeVoiceException("Native voice returned an invalid response.")) }
    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-    fail(epoch, NativeVoiceException("Native voice could not connect.", response?.code in listOf(404, 501)),
+    val interrupted = t is IOException && t !is java.net.ProtocolException && t !is javax.net.ssl.SSLException
+    fail(epoch, NativeVoiceException("Native voice could not connect.", response?.code in listOf(404, 501),
+     retryableConnection = GeminiReconnectPolicy.isTransient(http = response?.code, interrupted = interrupted)),
      http = response?.code ?: 0, network = when (t) {
       is java.net.SocketTimeoutException -> "timeout"
       is java.net.UnknownHostException -> "dns"
@@ -73,11 +78,13 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    }
    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
     if (config.provider == ModelProvider.GEMINI) {
-     fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect."), close = code)
+     fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect.",
+      retryableConnection = GeminiReconnectPolicy.isTransient(close = code)), close = code)
     }
    }
    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-    fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect."), close = code)
+    fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect.",
+      retryableConnection = GeminiReconnectPolicy.isTransient(close = code)), close = code)
    }
   })
   try {
@@ -94,7 +101,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
     if(epoch==attempt && started && !isMuted && configuration()==config) {
      val data=Base64.getEncoder().encodeToString(if(config.provider==ModelProvider.GLM) NativeVoiceProtocol.wav(pcm) else pcm)
      val frame=if(config.provider==ModelProvider.GLM) buildJsonObject { put("type","input_audio_buffer.append");put("audio",data) } else buildJsonObject { put("realtimeInput",buildJsonObject { put("audio",buildJsonObject { put("mimeType","audio/pcm;rate=16000");put("data",data) }) }) }
-     try { send(frame) } catch(_:Exception) { fail(epoch,NativeVoiceException("Native voice could not keep up. Please reconnect.")) }
+     try { send(frame) } catch(_:Exception) { fail(epoch,NativeVoiceException("Native voice could not keep up. Please reconnect.", retryableConnection = true)) }
     }
    } }
    audio.onLevels={ i,o -> scope.launch(Dispatchers.Main.immediate) { if(epoch==attempt) onLevels?.invoke(i,o) } }
@@ -102,7 +109,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    audio.start();began=SystemClock.elapsedRealtime();started=true
    onCapability?.invoke(if(config.provider==ModelProvider.GLM) "GLM native realtime voice" else "Gemini native Live voice")
    onEvent?.invoke(NativeVoiceProtocol.json("session.started"))
-  } catch(e:TimeoutCancellationException) { if(epoch==attempt) disconnect();throw NativeVoiceException("Native voice connection timed out. Please try again.") }
+  } catch(e:TimeoutCancellationException) { if(epoch==attempt) disconnect();throw NativeVoiceException("Native voice connection timed out. Please try again.", retryableConnection = true) }
   catch(e:CancellationException) { if(epoch==attempt) disconnect();throw e }
   catch(e:Exception) { if(epoch==attempt) disconnect();throw if(e is NativeVoiceException) e else NativeVoiceException("Native voice could not start. Check model access and microphone permission.") }
  }
@@ -134,8 +141,16 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    val stage = if (started) "live" else "setup"
    Log.i("GeminiLive", "stage=$stage http=$http websocket=$close network=$network")
   }
-  if(startup?.isCompleted==false) startup?.completeExceptionally(error)
-  else { disconnect();onFailure?.invoke(error.message ?: "Native voice disconnected.") }
+  if (!started) {
+   if (startupFailure != null) return@launch
+   startupFailure = error
+   startup?.completeExceptionally(error)
+   historyReady?.completeExceptionally(error)
+  } else {
+   val canReconnect = selected?.provider == ModelProvider.GEMINI && error.retryableConnection
+   disconnect()
+   onFailure?.invoke(error.message ?: "Native voice disconnected.", canReconnect)
+  }
  } }
  private fun send(frame:JsonObject) {
   check(frame.toString().toByteArray().size<=262144)
@@ -184,7 +199,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
     }
     if(requestResponse) onEvent?.invoke(NativeVoiceProtocol.json("response.created"))
    } catch(_:Exception) {
-    onFailure?.invoke("The voice update could not be sent. Please reconnect.")
+    onFailure?.invoke("The voice update could not be sent. Please reconnect.", false)
    }
   }
  }
@@ -218,15 +233,18 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    audio.clearPlayback()
    if(activeOutput && selected?.provider==ModelProvider.GLM) {
     try { send(NativeVoiceProtocol.json("response.cancel")) }
-    catch(_:Exception) { onFailure?.invoke("The voice update could not be sent. Please reconnect.") }
+    catch(_:Exception) { onFailure?.invoke("The voice update could not be sent. Please reconnect.", false) }
    }
    if(cancelled) onEvent?.invoke(NativeVoiceProtocol.json("response.done"))
   } else state?.setMuted(false)
   reportFinishInputAvailability()
  } }
  fun close() { if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) disconnect() else android.os.Handler(android.os.Looper.getMainLooper()).post { disconnect() } }
- private fun disconnect() { if(started) onEvent?.invoke(buildJsonObject { put("type","session.usage.updated");put("usage",buildJsonObject { put("seconds",maxOf(0L,SystemClock.elapsedRealtime()-began)/1000.0) }) });attempt++;started=false;reportedFinishInput=false;historyReady?.cancel();historyReady=null;pendingHistory.clear();startup?.cancel();startup=null;socket?.cancel();socket=null;audio.close();state=null;selected=null }
- private fun ensureCurrent(epoch:Long) { if(epoch!=attempt || configuration()!=selected) throw CancellationException() }
+ private fun disconnect() { if(started) onEvent?.invoke(buildJsonObject { put("type","session.usage.updated");put("usage",buildJsonObject { put("seconds",maxOf(0L,SystemClock.elapsedRealtime()-began)/1000.0) }) });attempt++;started=false;reportedFinishInput=false;historyReady?.cancel();historyReady=null;pendingHistory.clear();startup?.cancel();startup=null;startupFailure=null;socket?.cancel();socket=null;audio.close();state=null;selected=null }
+ private fun ensureCurrent(epoch: Long) {
+  if (epoch != attempt || configuration() != selected) throw CancellationException()
+  startupFailure?.let { throw it }
+ }
  private suspend fun geminiToken(key:String):String {
   val now=Instant.now()
   val body=buildJsonObject { put("uses",1);put("newSessionExpireTime",now.plusSeconds(60).toString());put("expireTime",now.plusSeconds(3900).toString()) }
@@ -234,10 +252,12 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
   return suspendCancellableCoroutine { continuation ->
    val call=client.newBuilder().callTimeout(20,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).build().newCall(request);continuation.invokeOnCancellation { call.cancel() }
    call.enqueue(object:Callback {
-    override fun onFailure(call:Call,e:IOException) { if(continuation.isActive) continuation.resumeWithException(NativeVoiceException("Gemini voice authorization could not connect.")) }
+    override fun onFailure(call:Call,e:IOException) { if(continuation.isActive) continuation.resumeWithException(NativeVoiceException("Gemini voice authorization could not connect.",
+     retryableConnection = e !is java.net.ProtocolException && e !is javax.net.ssl.SSLException)) }
     override fun onResponse(call:Call,response:Response) {
      try {
-      val token=response.use { if(!it.isSuccessful) throw NativeVoiceException("Gemini native voice is unavailable for this account.",it.code in listOf(404,501))
+      val token=response.use { if(!it.isSuccessful) throw NativeVoiceException("Gemini native voice is unavailable for this account.", it.code in listOf(404,501),
+       retryableConnection = GeminiReconnectPolicy.isTransient(http = it.code))
        val body=it.body ?: throw NativeVoiceException("Gemini voice authorization was incomplete.")
        require(body.contentLength()<=262144)
        val source=body.source();val buffer=okio.Buffer();var total=0L

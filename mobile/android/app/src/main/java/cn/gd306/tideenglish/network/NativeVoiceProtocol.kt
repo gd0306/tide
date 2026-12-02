@@ -1,4 +1,5 @@
 package cn.gd306.tideenglish.network
+import cn.gd306.tideenglish.core.GeminiReconnectPolicy
 import cn.gd306.tideenglish.core.ModelProvider
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -53,7 +54,12 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
  fun consume(text:String,elapsed:Long):Update {
   require(text.toByteArray().size<=262144 && elapsed>=0)
   val event=Json.parseToJsonElement(text).jsonObject
-  if(event["error"]!=null) throw NativeVoiceException("Native voice is unavailable for this account.",capability=capability(event["error"] as? JsonObject))
+  if(event["error"]!=null) {
+   val error = event["error"] as? JsonObject
+   val status = (error?.get("code") as? JsonPrimitive)?.intOrNull
+   throw NativeVoiceException("Native voice is unavailable for this account.", capability=capability(error),
+    retryableConnection=provider==ModelProvider.GEMINI && GeminiReconnectPolicy.isTransient(http=status))
+  }
   val events=mutableListOf<JsonObject>(); val completed=mutableListOf<String>(); val audio=mutableListOf<ByteArray>(); var clear=false; var complete=false
   if(provider==ModelProvider.GLM) {
    val type=event.str("type") ?: throw IllegalArgumentException("Invalid voice response.")
@@ -74,7 +80,7 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
     "response.done" -> { (event["response"] as? JsonObject)?.str("id")?.let { activeResponses.remove("output:$it");finishedResponses+=it;require(finishedResponses.size<=1024) };complete=true;pendingOutput=false;discardPendingGlm=false; events+=json("response.done") }
    }
   } else {
-   if(event["goAway"]!=null) throw NativeVoiceException("This native voice session is ending. Reconnect to continue.")
+   if(event["goAway"]!=null) throw NativeVoiceException("This native voice session is ending. Reconnect to continue.", retryableConnection = true)
    if(event["setupComplete"] is JsonObject) { configured=true; events+=started() }
    val activity=event["voiceActivity"] as? JsonObject
    when (activity?.str("type")) {
@@ -181,4 +187,5 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
  }
 }
 internal fun JsonObject.str(key:String)=(this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-class NativeVoiceException(message:String,val capability:Boolean=false):java.io.IOException(message)
+class NativeVoiceException(message: String, val capability: Boolean = false,
+                           val retryableConnection: Boolean = false) : java.io.IOException(message)

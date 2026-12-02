@@ -115,7 +115,7 @@ internal fun TalkScreen(
     var lookupSentence by rememberSaveable { mutableStateOf("") }
     var transcript by remember { mutableStateOf<SessionRecord?>(null) }
     var dailyPreview by rememberSaveable { mutableStateOf(false) }
-    val assistantPassage = vm.session?.passages?.lastOrNull { it.speaker == Speaker.assistant }
+    val assistantPassage = vm.displayedSession?.passages?.lastOrNull { it.speaker == Speaker.assistant }
     val passage = assistantPassage?.text
     val caption = passage?.takeIf { it.isNotBlank() } ?: vm.language.greeting
     val busy = vm.state == "connecting" || vm.state == "closing"
@@ -177,7 +177,8 @@ internal fun TalkScreen(
         )
         Box(Modifier.fillMaxWidth().padding(top = if (compactReading) 0.dp else if (compact) 8.dp else 12.dp)
             .heightIn(min = if (compactReading) 24.dp else 40.dp), contentAlignment = Alignment.Center) {
-            val status = if (vm.hasContinuation) {
+            val status = if (vm.isReconnecting) stringResource(R.string.talk_reconnecting)
+            else if (vm.hasContinuation) {
                 stringResource(if (vm.continuationReady) R.string.talk_status_continue_ready
                     else if (vm.continuationNeedsMinutes) R.string.talk_status_continue_saved else R.string.talk_status_continue_settling)
             } else statusText(vm.state, vm.isMuted, vm.isVoiceSession, vm.inactivitySeconds)
@@ -194,7 +195,7 @@ internal fun TalkScreen(
             if (assistantPassage != null && passage?.isNotBlank() == true) {
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
                     ReportUtteranceAction(onClick = {
-                        vm.session?.id?.let { vm.reportUtterance(it, assistantPassage.id) }
+                        vm.displayedSession?.id?.let { vm.reportUtterance(it, assistantPassage.id) }
                     }, modifier = Modifier.requiredSize(40.dp).testTag("report-current-utterance"))
                 }
             }
@@ -251,7 +252,7 @@ internal fun TalkScreen(
             }
             }
         }
-        vm.session?.passages?.lastOrNull { it.speaker == Speaker.user }?.let { user ->
+        vm.displayedSession?.passages?.lastOrNull { it.speaker == Speaker.user }?.let { user ->
             Row(Modifier.padding(top = 3.dp).testTag("user-caption"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.history_speaker_you), style = MaterialTheme.typography.labelSmall, color = TideEnglishColors.Secondary)
                 Text(user.text.takeLast(160), style = MaterialTheme.typography.bodySmall, color = TideEnglishColors.Secondary,
@@ -290,6 +291,7 @@ internal fun TalkScreen(
             Spacer(Modifier.width(when { scrollPage -> 12.dp; compact -> 20.dp; else -> 27.dp }))
             val micDescription = stringResource(when {
                 vm.state == "active" && !vm.isVoiceSession -> R.string.talk_status_written
+                vm.isReconnecting -> R.string.talk_reconnecting
                 vm.state != "active" -> R.string.talk_mic_start_desc
                 vm.isMuted -> R.string.talk_mic_unmute_desc
                 else -> R.string.talk_mic_mute_desc

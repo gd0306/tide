@@ -6,6 +6,7 @@ import TideEnglishCore
     var onEvent: (([String: Any]) -> Void)?
     var onLevels: ((Double, Double) -> Void)?
     var onFailure: ((String) -> Void)?
+    var onGeminiFailure: ((String, Bool) -> Void)?
     var onHostedLease: ((HostedLease) -> Void)?
     var onInput: ((String) -> Void)?
     var onInputActivity: (() -> Void)?
@@ -37,7 +38,7 @@ import TideEnglishCore
         glm.onFailure = { [weak self] in self?.onFailure?($0) }
         gemini.onEvent = { [weak self] in self?.onEvent?($0) }
         gemini.onLevels = { [weak self] in self?.onLevels?($0, $1) }
-        gemini.onFailure = { [weak self] in self?.onFailure?($0) }
+        gemini.onFailure = { [weak self] in self?.onGeminiFailure?($0, $1) }
         system.onEvent = { [weak self] in self?.onEvent?($0) }
         system.onLevels = { [weak self] in self?.onLevels?($0, $1) }
         system.onInput = { [weak self] in self?.onInput?($0) }
@@ -46,7 +47,8 @@ import TideEnglishCore
     }
     func connect(api: APIClient, instructions: String, history: [[String: Any]],
                  hosted: HostedConnectRequest? = nil, locale: String, pauseSeconds: Int = 5,
-                 voiceMode: ModelVoiceMode = .automatic, requireGeminiLive: Bool = false) async throws {
+                 voiceMode: ModelVoiceMode = .automatic, requireGeminiLive: Bool = false,
+                 reconnecting: Bool = false, initiallyMuted: Bool = false) async throws {
         disconnect()
         let token = UUID(); attempt = token
         if hosted == nil { _ = try api.modelPolicy.requireChat(api.configuration) }
@@ -72,7 +74,10 @@ import TideEnglishCore
             }
         } else if api.configuration.provider == .gemini {
             mode = .gemini
-            do { try await gemini.connect(api: api, instructions: instructions, history: history) }
+            do {
+                try await gemini.connect(api: api, instructions: instructions, history: history, initiallyMuted: initiallyMuted,
+                                         setupTimeout: reconnecting ? .seconds(6) : .seconds(20))
+            }
             catch let error as GeminiLiveTransport.CapabilityError {
                 if requireGeminiLive { throw error }
                 try Task.checkCancellation()

@@ -226,3 +226,34 @@ class HostedConversationBindings(private val scope: CoroutineScope, private val 
         private val POST_END_PURPOSES = setOf(HelperPurpose.MEANING, HelperPurpose.LOOKUP, HelperPurpose.ASSESSMENT)
     }
 }
+
+internal object GeminiReconnectPolicy {
+    val retryDelaysMS = listOf(400L, 2_000L)
+
+    suspend fun recover(
+        wait: suspend (Long) -> Unit = { delay(it) },
+        isRetryable: (Exception) -> Boolean,
+        connect: suspend () -> Unit
+    ) {
+        for ((index, interval) in retryDelaysMS.withIndex()) {
+            wait(interval)
+            currentCoroutineContext().ensureActive()
+            try {
+                connect()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (index == retryDelaysMS.lastIndex || !isRetryable(e)) throw e
+            }
+        }
+    }
+
+    fun canRecover(now: Double, previous: Double?): Boolean = previous == null || now - previous >= 30
+
+    fun isTransient(http: Int? = null, close: Int? = null, interrupted: Boolean = false): Boolean {
+        if (http != null && http >= 400) return http in listOf(408, 500, 502, 503, 504)
+        if (close != null && close != 0) return close in listOf(1000, 1001, 1005, 1006, 1011, 1012, 1013, 1014)
+        return interrupted
+    }
+}

@@ -356,5 +356,7 @@
     <string name="check_in_day_pending">%1$s · Goal pending</string>
     <string name="talk_done_speaking">Done speaking</string>
     <string name="talk_continue_interrupted">Continue last conversation</string>
+    <string name="talk_reconnecting">Reconnecting…</string>
+    <string name="talk_reconnected">Reconnected. If you were mid-sentence, say the last part again.</string>
     <string name="talk_gemini_disconnected">Gemini voice disconnected. You can continue the saved conversation.</string>
 </resources>

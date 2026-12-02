@@ -24,3 +24,52 @@ import Foundation
         timer?.cancel(); timer = nil
     }
 }
+
+public enum GeminiReconnectPolicy {
+    public static let retryDelaysMS = [400, 2_000]
+
+    @MainActor public static func recover(
+        wait: (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) },
+        isRetryable: (Error) -> Bool,
+        connect: () async throws -> Void
+    ) async throws {
+        for (index, delay) in retryDelaysMS.enumerated() {
+            try await wait(delay)
+            try Task.checkCancellation()
+            do {
+                try await connect()
+                return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if index == retryDelaysMS.count - 1 || !isRetryable(error) { throw error }
+            }
+        }
+    }
+
+    public static func canRecover(now: Double, previous: Double?) -> Bool {
+        previous.map { now - $0 >= 30 } ?? true
+    }
+
+    public static func isTransient(error: Error, http: Int?, close: Int?) -> Bool {
+        let network = error as NSError
+        let interrupted: Bool
+        switch network.domain {
+        case NSURLErrorDomain:
+            interrupted = [NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut, NSURLErrorNotConnectedToInternet,
+                           NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed].contains(network.code)
+        case NSPOSIXErrorDomain:
+            let codes: [POSIXErrorCode] = [.ENOTCONN, .ECONNRESET, .ECONNABORTED, .ETIMEDOUT, .EPIPE, .ENETDOWN, .ENETUNREACH,
+                                           .EHOSTUNREACH, .ECONNREFUSED]
+            interrupted = codes.contains { $0.rawValue == network.code }
+        default: interrupted = false
+        }
+        return isTransient(http: http, close: close, interrupted: interrupted)
+    }
+
+    public static func isTransient(http: Int? = nil, close: Int? = nil, interrupted: Bool = false) -> Bool {
+        if let http, http >= 400 { return [408, 500, 502, 503, 504].contains(http) }
+        if let close, close != 0 { return [1000, 1001, 1005, 1006, 1011, 1012, 1013, 1014].contains(close) }
+        return interrupted
+    }
+}

@@ -11,7 +11,7 @@ import TideEnglishCore
     }
     var onEvent: (([String: Any]) -> Void)?
     var onLevels: ((Double, Double) -> Void)?
-    var onFailure: ((String) -> Void)?
+    var onFailure: ((String, Bool) -> Void)?
     private(set) var started = false
     private let audio = RealtimeAudioIO()
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Tide", category: "GeminiLive")
@@ -35,8 +35,10 @@ import TideEnglishCore
     private var initialEvent: [String: Any]?
     private var canProcess: () -> Bool = { false }
 
-    func connect(api: APIClient, instructions: String, history: [[String: Any]]) async throws {
+    func connect(api: APIClient, instructions: String, history: [[String: Any]],
+                 initiallyMuted: Bool = false, setupTimeout: Duration = .seconds(20)) async throws {
         disconnect()
+        muted = initiallyMuted
         let token = UUID(); attempt = token
         do {
             try await withTaskCancellationHandler {
@@ -52,7 +54,7 @@ import TideEnglishCore
                 network.timeoutIntervalForRequest = 20; network.timeoutIntervalForResource = 65 * 60
                 let session = URLSession(configuration: network, delegate: ProviderNoRedirect(), delegateQueue: nil)
                 self.session = session
-                armTimeout(token: token)
+                armTimeout(token: token, after: setupTimeout)
                 var request = URLRequest(url: GeminiLiveProtocol.tokenURL)
                 request.httpMethod = "POST"
                 request.setValue(try GeminiLiveProtocol.checkedSecret(api.nativeCredential()), forHTTPHeaderField: "x-goog-api-key")
@@ -62,7 +64,11 @@ import TideEnglishCore
                 let (bytes, response) = try await session.bytes(for: request)
                 try validateAttempt(token)
                 guard let response = response as? HTTPURLResponse else { throw TransportError.service(.unavailable) }
-                guard (200..<300).contains(response.statusCode) else { throw classified(response.statusCode) }
+                guard (200..<300).contains(response.statusCode) else {
+                    let failure = classified(response.statusCode)
+                    if GeminiReconnectPolicy.isTransient(http: response.statusCode) { throw RetryableFailure(failure) }
+                    throw failure
+                }
                 guard response.expectedContentLength <= Int64(GeminiLiveProtocol.maximumMessageBytes) else { throw TransportError.service(.tooLarge) }
                 var data = Data()
                 for try await byte in bytes {
@@ -100,9 +106,7 @@ import TideEnglishCore
         } catch {
             let failure: Error
             if let startupFailure { failure = startupFailure }
-            else if let safe = error as? GeminiLiveProtocol.Failure { failure = mapped(safe) }
-            else if error is TransportError || error is CapabilityError || error is CancellationError { failure = error }
-            else { failure = classified((socket?.response as? HTTPURLResponse)?.statusCode) }
+            else { failure = safeError(error, socket: socket) }
             if attempt == token {
                 logFailure(error, stage: "setup")
                 disconnect()
@@ -295,10 +299,10 @@ import TideEnglishCore
         ephemeralToken = nil; instructions = ""; state = GeminiLiveProtocol(); queue = .init(); deferred = []
         startupFailure = nil; initialEvent = nil; beganAt = nil; muted = false; resuming = false; canProcess = { false }
     }
-    private func armTimeout(token: UUID) {
+    private func armTimeout(token: UUID, after duration: Duration = .seconds(20)) {
         timeoutTask?.cancel()
         timeoutTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            do { try await Task.sleep(for: duration) } catch { return }
             self?.fail(TransportError.timeout, token: token)
         }
     }
@@ -315,16 +319,34 @@ import TideEnglishCore
     private func logFailure(_ error: Error, stage: String) {
         guard !(error is CancellationError) else { return }
         let network = error as NSError
-        let code = network.domain == NSURLErrorDomain ? network.code : 0
+        let domain = network.domain == NSURLErrorDomain ? "url" : network.domain == NSPOSIXErrorDomain ? "posix" : "other"
+        let code = domain == "other" ? 0 : network.code
         let http = (socket?.response as? HTTPURLResponse)?.statusCode ?? 0
         let close = socket?.closeCode.rawValue ?? 0
         let reason = (error as? GeminiLiveProtocol.Failure).map { String(describing: $0) } ?? "transport"
-        logger.notice("stage=\(stage, privacy: .public) reason=\(reason, privacy: .public) http=\(http) websocket=\(close) network=\(code)")
+        logger.notice("stage=\(stage, privacy: .public) reason=\(reason, privacy: .public) http=\(http) websocket=\(close) domain=\(domain, privacy: .public) network=\(code)")
     }
-    private func safeError(_ error: Error, socket: URLSessionWebSocketTask) -> Error {
+    private struct RetryableFailure: LocalizedError {
+        let underlying: Error
+        init(_ underlying: Error) { self.underlying = underlying }
+        var errorDescription: String? { underlying.localizedDescription }
+    }
+    static func permitsReconnect(after error: Error) -> Bool {
+        if error is RetryableFailure { return true }
+        switch error as? TransportError {
+        case .timeout, .overloaded, .service(.unsafeResume): return true
+        default: return false
+        }
+    }
+    private func safeError(_ error: Error, socket: URLSessionWebSocketTask?) -> Error {
         if let failure = error as? GeminiLiveProtocol.Failure { return mapped(failure) }
-        if error is TransportError || error is CapabilityError || error is CancellationError { return error }
-        return classified((socket.response as? HTTPURLResponse)?.statusCode)
+        if error is RetryableFailure || error is TransportError || error is CapabilityError || error is CancellationError { return error }
+        let http = (socket?.response as? HTTPURLResponse)?.statusCode
+        let failure = classified(http)
+        if GeminiReconnectPolicy.isTransient(error: error, http: http, close: socket?.closeCode.rawValue) {
+            return RetryableFailure(failure)
+        }
+        return failure
     }
     private func fail(_ error: Error, token: UUID) {
         guard attempt == token else { return }
@@ -337,7 +359,7 @@ import TideEnglishCore
             socket?.cancel(with: .goingAway, reason: nil); session?.invalidateAndCancel(); audio.disconnect()
         } else {
             let message = (error as? LocalizedError)?.errorDescription ?? TransportError.service(.unavailable).localizedDescription
-            disconnect(); onFailure?(message)
+            disconnect(); onFailure?(message, Self.permitsReconnect(after: error))
         }
     }
     private enum TransportError: LocalizedError {

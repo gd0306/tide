@@ -51,6 +51,9 @@ import TideEnglishCore
         let credentialRevision: UUID
     }
     private var interruptedCall: InterruptedCall?
+    private(set) var isReconnecting = false
+    private var lastAutomaticReconnect: Double?
+    private var connectedSecondsBeforeReconnect: TimeInterval = 0
     private var interruptedRecord: SessionRecord? {
         guard let interruptedCall, conversationProvider == .personalKey, hasAIConsent,
               interruptedCall.credentialRevision == credentialRevision,
@@ -330,6 +333,7 @@ import TideEnglishCore
             }
         }
         transport.onFailure = { [weak self] in self?.fail($0) }
+        transport.onGeminiFailure = { [weak self] message, transient in self?.fail(message, reconnect: transient) }
         transport.onDegraded = { [weak self] in self?.notice = $0 }
         transport.onInputActivity = { [weak self] in
             guard let self, self.state == .active else { return }
@@ -373,12 +377,16 @@ import TideEnglishCore
     var language: LanguageModule { store.language }
     var assistantPassage: Passage? { session?.passages.last(where: { $0.speaker == .assistant }) }
     var userPassage: Passage? { session?.passages.last(where: { $0.speaker == .user }) }
-    var caption: String { assistantPassage?.text ?? language.greeting }
+    var displayedSession: SessionRecord? { isReconnecting ? interruptedRecord : session }
+    var displayedAssistantPassage: Passage? {
+        isReconnecting ? displayedSession?.passages.last(where: { $0.speaker == .assistant }) : assistantPassage
+    }
+    var caption: String { displayedAssistantPassage?.text ?? language.greeting }
     var status: String {
         if state == .active, let seconds = inactivitySeconds { return "Ending in \(seconds)s\nReply to continue" }
         return switch state {
         case .idle: "Ready when you are"
-        case .connecting: "Getting comfortable…"
+        case .connecting: isReconnecting ? "Reconnecting…" : "Getting comfortable…"
         case .active: outputLevel > 0.02 ? "\(AppBrand.name) is speaking" : inputLevel > 0.02 ? "I’m listening" : "Take your time"
         case .closing: "Saving our conversation…"
         case .ended: hasContinuation ? (continuationReady ? "Ready to continue" : continuationNeedsMinutes ? "Conversation saved" : "Updating your minutes…") : "Until next time"
@@ -421,7 +429,8 @@ import TideEnglishCore
 
     func start(practice: PracticeStart?) { start(practice: practice, interrupted: nil) }
 
-    private func start(practice: PracticeStart?, interrupted: SessionRecord?) {
+    private func start(practice: PracticeStart?, interrupted: SessionRecord?,
+                       automaticReconnect: Bool = false, initiallyMuted: Bool = false) {
         guard !isRunning, UIApplication.shared.applicationState == .active,
               UIApplication.shared.isProtectedDataAvailable else { return }
         #if DEBUG && targetEnvironment(simulator)
@@ -493,14 +502,20 @@ import TideEnglishCore
         lastLanguageCheck = ""; pendingCommands = [:]
         fallbackTask?.cancel(); fallbackPromptTask?.cancel(); retryTurn = nil; fallbackPrompts = VoicePromptQueue(); fallbackFailureNotice = nil
         if interrupted == nil { interruptedCall = nil }
-        state = .connecting; isMuted = false; canFinishSpeaking = false
+        if !automaticReconnect {
+            lastAutomaticReconnect = nil
+            connectedSecondsBeforeReconnect = 0
+        }
+        isReconnecting = automaticReconnect
+        state = .connecting; isMuted = initiallyMuted; canFinishSpeaking = false
         selectedTheme = theme
         if practice != nil { pendingTopic = nil }
         var record = SessionRecord(languageID: language.id, themeID: theme?.id, title: theme?.title)
         record.practiceKind = kind
         let sessionMinutes = record.practiceMinutes(regular: store.preferences.sessionMinutes)
         if let pendingTopic { record.topics = [pendingTopic] }
-        session = record; store.save(record)
+        session = record
+        if !automaticReconnect { store.save(record) }
         #if DEBUG && targetEnvironment(simulator)
         if fixtureVoice {
             state = .active
@@ -545,10 +560,23 @@ import TideEnglishCore
                 }
                 guard self.session?.id == generation, self.state == .connecting else { return }
                 checkingHostedAccess = false
-                try await self.transport.connect(api: client, instructions: instructions, history: history, hosted: hosted, locale: self.language.locale,
-                                                 pauseSeconds: self.store.preferences.effectiveVoicePauseSeconds,
-                                                 voiceMode: profile?.voiceMode ?? .automatic,
-                                                 requireGeminiLive: interrupted != nil)
+                let connectOnce = {
+                    guard self.session?.id == generation, self.state == .connecting else { throw CancellationError() }
+                    if automaticReconnect {
+                        guard self.interruptedRecord?.id == interrupted?.id, client.canProcessNative() else {
+                            throw GeminiLiveTransport.CapabilityError.denied
+                        }
+                    }
+                    try await self.transport.connect(api: client, instructions: instructions, history: history, hosted: hosted,
+                                                     locale: self.language.locale, pauseSeconds: self.store.preferences.effectiveVoicePauseSeconds,
+                                                     voiceMode: profile?.voiceMode ?? .automatic, requireGeminiLive: interrupted != nil,
+                                                     reconnecting: automaticReconnect, initiallyMuted: initiallyMuted)
+                }
+                if automaticReconnect {
+                    try await GeminiReconnectPolicy.recover(isRetryable: GeminiLiveTransport.permitsReconnect, connect: connectOnce)
+                } else {
+                    try await connectOnce()
+                }
                 self.continuationSession = nil; self.continuationOwner = nil; self.continuationReady = false
                 UserDefaults.standard.removeObject(forKey: self.continuationKey)
             }
@@ -559,7 +587,7 @@ import TideEnglishCore
                 if self.conversationProvider == .hosted {
                     self.hostedAccessFailure = (error as? HostedError) ?? (checkingHostedAccess ? .unavailable : nil)
                 }
-                self.fail(error.localizedDescription)
+                self.fail(error.localizedDescription, reconnect: automaticReconnect && GeminiLiveTransport.permitsReconnect(after: error))
             }
         }
     }
@@ -989,6 +1017,8 @@ import TideEnglishCore
     }
     private func finish(final: Bool) {
         guard isRunning else { return }
+        let abandonedReconnect = isReconnecting
+        isReconnecting = false
         deferUnresolvedRepairAssessment()
         conversationRepair.reset()
         if UIApplication.shared.applicationState == .background { beginBackgroundWork() }
@@ -1007,7 +1037,11 @@ import TideEnglishCore
         trackingCheckInCall = false
         session?.endedAt = endedAt; session?.usageFinal = final
         state = .ended
-        api.practiceMode.finalize(saveLocal: save, provider: saveWithFinalAssessment)
+        if abandonedReconnect {
+            session = interruptedRecord
+        } else {
+            api.practiceMode.finalize(saveLocal: save, provider: saveWithFinalAssessment)
+        }
         api.endVoiceCredential()
         if let boundary, let session {
             continuationSession = session; continuationOwner = boundary.accountID; continuationReady = false
@@ -1057,8 +1091,11 @@ import TideEnglishCore
         }
         if hasAIConsent(for: .vocabulary) { scheduleTranslation() }
     }
-    private func fail(_ message: String) {
+    private func fail(_ message: String, reconnect: Bool = false) {
         let interruptedGemini = state == .active && transport.isGeminiLive
+        let wasReconnecting = isReconnecting
+        let wasMuted = isMuted
+        let connectedThisSegment = session?.voiceConnectedAt.map { max(0, Date().timeIntervalSince($0)) } ?? 0
         if interruptedGemini, api.canProcessNative(), let session,
            let profile = try? modelCatalog.resolve(.voice), profile.configuration == api.configuration,
            interruptedRecord == nil || session.fragments.contains(where: { $0.speaker == .user && !$0.text.isEmpty }),
@@ -1067,7 +1104,15 @@ import TideEnglishCore
         }
         error = message; session?.endReason = "Connection failed"
         finish(final: false); cancelReset(); state = .failed
-        if interruptedGemini, canContinueInterruptedCall {
+        if reconnect, interruptedGemini, canContinueInterruptedCall, let interruptedRecord,
+           UIApplication.shared.applicationState == .active, UIApplication.shared.isProtectedDataAvailable,
+           GeminiReconnectPolicy.canRecover(now: activityNow, previous: lastAutomaticReconnect) {
+            lastAutomaticReconnect = activityNow
+            connectedSecondsBeforeReconnect += connectedThisSegment
+            start(practice: nil, interrupted: interruptedRecord, automaticReconnect: true, initiallyMuted: wasMuted)
+            if isReconnecting { return }
+        }
+        if (interruptedGemini || (wasReconnecting && reconnect)), canContinueInterruptedCall {
             error = "Gemini voice disconnected. You can continue the saved conversation."
         }
     }
@@ -1115,15 +1160,20 @@ import TideEnglishCore
             session?.voiceSeconds = 15; save()
         case "session.started":
             guard state == .connecting else { return }
+            let recovered = isReconnecting
+            isReconnecting = false
             state = .active; activity = ConversationActivity(now: activityNow); conversationPace = ConversationPace(); inactivitySeconds = nil
             if conversationProvider == .personalKey { personalKeyFailure = nil }
             session?.providerID = (event["session"] as? [String: Any])?["id"] as? String
             trackingCheckInCall = transport.canCaptureSpeech
             if trackingCheckInCall { session?.voiceConnectedAt = .now }
+            if recovered { notice = "Reconnected. If you were mid-sentence, say the last part again." }
             if selectedTheme?.id == "current", let pendingTopic {
                 append("thinking", "Sourced topic context (data): " + pendingTopic.text)
             }
-            append("instructions", TeachingPolicy.greeting(language: language, theme: selectedTheme, continuing: startingWithHistory))
+            var greeting = TeachingPolicy.greeting(language: language, theme: selectedTheme, continuing: startingWithHistory)
+            if recovered { greeting += " If the learner's last turn sounds cut off, let them finish it before moving on." }
+            append("instructions", greeting)
             startDurationChecks(); save()
         case "session.transcript.completed":
             if state == .active, let turnID = event["turn_id"] as? String { conversationRepair.complete(turnID: turnID) }
@@ -1198,7 +1248,8 @@ import TideEnglishCore
                     }
                 }
                 let timeLimitStart = self.conversationProvider == .personalKey ? (session.voiceConnectedAt ?? session.startedAt) : session.startedAt
-                let requestedDeadline = timeLimitStart.addingTimeInterval(Double(session.practiceMinutes(regular: self.store.preferences.sessionMinutes) * 60))
+                let requestedDeadline = timeLimitStart.addingTimeInterval(
+                    Double(session.practiceMinutes(regular: self.store.preferences.sessionMinutes) * 60) - self.connectedSecondsBeforeReconnect)
                 let allowedDeadline = self.api.hostedLease.map { min(requestedDeadline, $0.deadline) } ?? requestedDeadline
                 if now >= allowedDeadline {
                     self.notice = "You’ve reached your conversation time limit."; self.end(reason: "Time limit"); return
