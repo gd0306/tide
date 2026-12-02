@@ -15,6 +15,7 @@ public struct GeminiLiveProtocol {
         public var completedTranscriptIDs: [String] = []
         public var audio: [Data] = []
         public var clearPlayback = false
+        public var replyFinished = false
         public var resumeHandle: String?
         public init() {}
     }
@@ -40,6 +41,8 @@ public struct GeminiLiveProtocol {
     public mutating func setInputMuted(_ value: Bool) { inputEnd = value ? .closed : .idle }
     private var resumes = 0
     private var outputCancelled = false
+    private var outputLimited = false
+    public mutating func limitPlaybackForCurrentReply() { outputLimited = true }
     private var commandSendPending = false
     private var replyObservedSinceOutbound = false
     private var pendingReplyTurn: Int?
@@ -274,11 +277,13 @@ public struct GeminiLiveProtocol {
                         total += pcm.count
                         guard total <= 96_000 else { throw Failure.invalidAudio }
                         outputSessionStart = outputSessionStart ?? elapsedMS
-                        update.audio.append(pcm)
+                        if !outputLimited { update.audio.append(pcm) }
                     }
                 }
             }
             if completed {
+                update.replyFinished = true
+                outputLimited = false
                 // Even an empty new reply can finish before send returns. An old
                 // generation's boundary must not settle the pending command instead.
                 if commandSendPending, outputTurn >= (pendingReplyTurn ?? outputTurn) {

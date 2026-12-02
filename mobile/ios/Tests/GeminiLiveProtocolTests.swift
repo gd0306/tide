@@ -120,6 +120,20 @@ final class GeminiLiveProtocolTests: XCTestCase {
         XCTAssertNotEqual(second.first?["event_id"] as? String, first.first?["event_id"] as? String)
         XCTAssertTrue(try consume(later, &state).events.isEmpty)
     }
+    func testPlaybackOverflowKeepsCaptionsAndResetsOnlyAtNextReply() throws {
+        var state = try ready()
+        let audio: [String: Any] = ["modelTurn": ["parts": [["inlineData": ["mimeType": "audio/pcm;rate=24000", "data": "AQI="]]]]]
+        XCTAssertFalse(try consume(["serverContent": audio], &state).audio.isEmpty)
+        state.limitPlaybackForCurrentReply()
+        let continued = try consume(["serverContent": audio.merging(["outputTranscription": ["text": "More words"]], uniquingKeysWith: { $1 })], &state)
+        XCTAssertTrue(continued.audio.isEmpty)
+        XCTAssertEqual(continued.events.first?["delta"] as? String, "More words")
+        let boundary = try consume(["serverContent": audio.merging(["turnComplete": true], uniquingKeysWith: { $1 })], &state)
+        XCTAssertTrue(boundary.replyFinished)
+        XCTAssertTrue(boundary.audio.isEmpty)
+        XCTAssertFalse(try consume(["serverContent": audio], &state).audio.isEmpty)
+    }
+
     func testOutputFinalAndInterruptionDropLateAudio() throws {
         var state = try ready()
         let first = try consume(["serverContent": ["outputTranscription": ["text": "hello"]]], &state)

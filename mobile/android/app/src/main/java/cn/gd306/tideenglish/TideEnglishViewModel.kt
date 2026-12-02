@@ -1757,6 +1757,9 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
                 if (alternativeVoice != null) alternativeInstruction(greeting, true) else command("instructions", greeting)
                 startDurationChecks()
             }
+            "session.output_limited" -> if (state == "active") {
+                notice = localizedContext().getString(R.string.talk_output_limited)
+            }
             "session.input_transcript.delta", "session.output_transcript.delta" -> {
                 val text = event["delta"]?.jsonPrimitive?.contentOrNull ?: return
                 val start = event["start_ms"]?.jsonPrimitive?.intOrNull ?: return

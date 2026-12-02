@@ -245,6 +245,11 @@ import TideEnglishCore
         }
         guard attempt == token, started else { return }
         do { for pcm in update.audio { try audio.play(pcm) } }
+        catch RealtimeAudioIO.Failure.overloaded {
+            // Keep receiving so captions and interruptions can still reach the learner.
+            if !update.replyFinished { state.limitPlaybackForCurrentReply() }
+            onEvent?(["type": "session.output_limited"])
+        }
         catch { fail(TransportError.audio, token: token) }
     }
     private func configureAudio(token: UUID) {

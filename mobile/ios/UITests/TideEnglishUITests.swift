@@ -11,6 +11,37 @@ final class TideEnglishUITests: XCTestCase {
         return app
     }
 
+    func testTalkOpensHistoryDirectlyAtLargestTextSize() {
+        let app = practicePreview(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let history = app.buttons["talk-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(app.buttons["daily-practice"].isHittable)
+        keepVocabularyScreenshot(app, name: "talk-history-at-largest-text-size")
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Past conversations"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields["Search conversations"].exists)
+        app.navigationBars["Past conversations"].buttons["Done"].tap()
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+    }
+
+    func testTalkShowsChineseHistoryWithoutScrolling() {
+        let app = practicePreview()
+        app.buttons["settings-button"].tap()
+        let language = app.buttons["settings-interface-language"]
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        language.tap()
+        app.buttons["中文"].tap()
+        app.buttons["完成"].tap()
+        let history = app.buttons["talk-history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.isHittable)
+        XCTAssertEqual(history.label, "历史对话")
+        keepVocabularyScreenshot(app, name: "talk-history-chinese")
+        history.tap()
+        XCTAssertTrue(app.navigationBars["历史对话"].waitForExistence(timeout: 5))
+    }
+
     func testDailyPreviewWaitsForStartAtAccessibilitySize() {
         let app = practicePreview(["--preview-interface-theme=midnight", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let daily = app.buttons["daily-practice"]

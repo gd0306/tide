@@ -4,6 +4,21 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 class NativeVoiceProtocolTest {
+ @Test fun geminiPlaybackOverflowKeepsCaptionsAndResetsOnNextReply() {
+  val protocol = NativeVoiceProtocol(ModelProvider.GEMINI)
+  protocol.consume("""{"setupComplete":{}}""", 0)
+  val audio = """"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQI="}}]}"""
+  assertFalse(protocol.consume("""{"serverContent":{$audio}}""", 1).audio.isEmpty())
+  protocol.limitPlaybackForCurrentReply()
+  val continued = protocol.consume("""{"serverContent":{$audio,"outputTranscription":{"text":"More words"}}}""", 2)
+  assertTrue(continued.audio.isEmpty())
+  assertEquals("More words", continued.events.single()["delta"]?.jsonPrimitive?.content)
+  val boundary = protocol.consume("""{"serverContent":{$audio,"turnComplete":true}}""", 3)
+  assertTrue(boundary.complete)
+  assertTrue(boundary.audio.isEmpty())
+  assertFalse(protocol.consume("""{"serverContent":{$audio}}""", 4).audio.isEmpty())
+ }
+
  @Test fun geminiFinishInputRequiresSpeechAndOnlyWorksOncePerTurn() {
   val protocol = NativeVoiceProtocol(ModelProvider.GEMINI)
   protocol.consume("""{"setupComplete":{}}""", 0)

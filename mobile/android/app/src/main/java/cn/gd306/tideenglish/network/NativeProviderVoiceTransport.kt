@@ -131,7 +131,18 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
     reportFinishInputAvailability()
     update.events.filter { it.str("type")!="session.started" }.forEach { onEvent?.invoke(it) }
     update.completedTranscriptIDs.distinct().forEach { onEvent?.invoke(finalizedTranscript(it)) }
-    update.audio.filter { !isMuted }.forEach { if(!audio.enqueue(it)) throw NativeVoiceException("Voice playback could not keep up. Please reconnect.") }
+    if (!isMuted) {
+     for (pcm in update.audio) {
+      if (audio.enqueue(pcm)) continue
+      if (selected?.provider != ModelProvider.GEMINI) {
+       throw NativeVoiceException("Voice playback could not keep up. Please reconnect.")
+      }
+      // Read through the reply so captions and interruptions are still delivered.
+      if (!update.complete) state?.limitPlaybackForCurrentReply()
+      onEvent?.invoke(NativeVoiceProtocol.json("session.output_limited"))
+      break
+     }
+    }
    }
   } catch(e:Exception) { fail(epoch,if(e is NativeVoiceException) e else NativeVoiceException("Native voice returned an invalid response.")) }
  }

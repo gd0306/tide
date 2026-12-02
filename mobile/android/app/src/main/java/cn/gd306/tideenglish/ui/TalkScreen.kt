@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,7 +90,7 @@ import cn.gd306.tideenglish.core.CorrectionSource
 import cn.gd306.tideenglish.core.DailyPracticePlan
 import cn.gd306.tideenglish.core.SavedExpression
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TalkScreen(
     vm: TideEnglishViewModel,
@@ -115,6 +117,7 @@ internal fun TalkScreen(
     var lookupSentence by rememberSaveable { mutableStateOf("") }
     var transcript by remember { mutableStateOf<SessionRecord?>(null) }
     var dailyPreview by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     val assistantPassage = vm.displayedSession?.passages?.lastOrNull { it.speaker == Speaker.assistant }
     val passage = assistantPassage?.text
     val caption = passage?.takeIf { it.isNotBlank() } ?: vm.language.greeting
@@ -126,7 +129,7 @@ internal fun TalkScreen(
     val meaningFollowing = FollowCaption(meaningScroll, assistantPassage?.id, vm.meaningCaptionFollowing) { vm.meaningCaptionFollowing = it }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("talk-screen")) {
-    val scrollPage = LocalDensity.current.fontScale > 1.3f ||
+    val scrollPage = LocalDensity.current.fontScale > 1.3f || maxWidth < 360.dp ||
         maxHeight < if (vm.repairPresentation.correction != null) 620.dp
         else if (!vm.isRunning && !vm.hasContinuation) 520.dp else 480.dp
     val compact = !scrollPage && maxHeight < 620.dp
@@ -162,10 +165,19 @@ internal fun TalkScreen(
                 style = MaterialTheme.typography.labelMedium, color = TideEnglishColors.Secondary,
             )
         }
-        if (!vm.isRunning && !vm.hasContinuation) {
-            TideEnglishTextButton({ dailyPreview = true },
-                Modifier.heightIn(min = 48.dp).testTag("daily-practice-open"), enabled = vm.canStartPractice) {
-                Text(stringResource(R.string.practice_daily))
+        if (!vm.isRunning) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                if (!vm.hasContinuation) {
+                    TideEnglishTextButton({ dailyPreview = true },
+                        Modifier.heightIn(min = 48.dp).testTag("daily-practice-open"), enabled = vm.canStartPractice) {
+                        Text(stringResource(R.string.practice_daily))
+                    }
+                }
+                TideEnglishTextButton({ showHistory = true }, Modifier.heightIn(min = 48.dp).testTag("talk-history")) {
+                    TideEnglishIcon(TideEnglishSymbol.Transcript, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.history_section_title))
+                }
             }
         }
         Spacer(Modifier.height(if (compactReading) 4.dp else if (compact) 8.dp else 24.dp - 16.dp * readingSpace))
@@ -377,6 +389,7 @@ internal fun TalkScreen(
             }
         }
     }
+    if (showHistory) ConversationHistorySheet(vm, onDismiss = { showHistory = false }, onCheckCorrection = onCheckCorrection)
     if (typing) TypedReplySheet(vm.language.name, vm.working, onSendTyped, onDismiss = { typing = false },
         error = vm.typedReplyError, completedSends = vm.typedRepliesSent, onOpen = { vm.clearTypedReplyError(); vm.noteTypingActivity() }, onTyping = vm::noteTypingActivity)
     if (dailyPreview) {

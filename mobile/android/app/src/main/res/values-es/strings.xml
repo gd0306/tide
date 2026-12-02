@@ -356,6 +356,7 @@
     <string name="check_in_day_pending">%1$s · Meta pendiente</string>
     <string name="talk_done_speaking">Ya terminé de hablar</string>
     <string name="talk_continue_interrupted">Continuar la última conversación</string>
+    <string name="talk_output_limited">El resto de la respuesta está disponible en la transcripción.</string>
     <string name="talk_reconnecting">Reconectando…</string>
     <string name="talk_reconnected">Conexión restablecida. Si estabas a mitad de una frase, repite la última parte.</string>
     <string name="talk_gemini_disconnected">Se interrumpió la voz de Gemini. Puedes continuar la conversación guardada.</string>

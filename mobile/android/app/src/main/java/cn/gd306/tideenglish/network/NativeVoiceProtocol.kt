@@ -18,6 +18,8 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
  private val finishedResponses=linkedSetOf<String>()
  private var lastInputFinal:String?=null
  private var interrupted=false
+ private var outputLimited=false
+ fun limitPlaybackForCurrentReply() { outputLimited = true }
  private var replyActive=false
  private var pendingOutput=false
  private var muted=false
@@ -117,9 +119,11 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
      require(parts==null || parts.size<=64)
      parts?.forEach { part -> (part.jsonObject["inlineData"] as? JsonObject)?.let { blob -> require(blob.str("mimeType")=="audio/pcm;rate=24000"); audio+=decodeAudio(blob.str("data")) } }
      require(audio.sumOf { it.size }<=96000)
+     if(outputLimited) audio.clear()
     }
     if(content["turnComplete"]?.jsonPrimitive?.booleanOrNull==true) {
      if (!learnerSpeaking) inputEnd = InputEnd.IDLE
+     outputLimited = false
      complete=true; interrupted=false;replyActive=false;pendingOutput=false; outputTurn++; outputStart=elapsed; events+=json("response.done")
     }
    }

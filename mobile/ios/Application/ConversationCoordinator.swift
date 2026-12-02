@@ -1175,6 +1175,8 @@ import TideEnglishCore
             if recovered { greeting += " If the learner's last turn sounds cut off, let them finish it before moving on." }
             append("instructions", greeting)
             startDurationChecks(); save()
+        case "session.output_limited":
+            if state == .active { notice = "The rest of this reply is available in the transcript." }
         case "session.transcript.completed":
             if state == .active, let turnID = event["turn_id"] as? String { conversationRepair.complete(turnID: turnID) }
         case "session.transcript.invalidated":

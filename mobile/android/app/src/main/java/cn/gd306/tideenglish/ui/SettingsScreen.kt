@@ -98,8 +98,6 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
     var revokeRecipient by remember { mutableStateOf<ModelConsentTarget?>(null) }
     var notices by rememberSaveable { mutableStateOf(false) }
     var history by rememberSaveable { mutableStateOf(false) }
-    var transcript by remember { mutableStateOf<SessionRecord?>(null) }
-    var deleteSession by remember { mutableStateOf<SessionRecord?>(null) }
     val listState = rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(focusAdvanced) {
         if (focusAdvanced) listState.scrollToItem(0)
@@ -273,7 +271,7 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
     }
     if (keyDialog) ModelConfigurationDialog(vm, onDismiss = { keyDialog = false })
     if (notices) NoticesDialog(onDismiss = { notices = false })
-    if (history) SettingsHistorySheet(vm, onDismiss = { history = false }, onSelect = { transcript = it }, onDelete = { deleteSession = it })
+    if (history) ConversationHistorySheet(vm, onDismiss = { history = false }, onCheckCorrection = onCheckCorrection)
     if (permissionDetails) AlertDialog(onDismissRequest = { permissionDetails = false },
         title = { Text(stringResource(R.string.settings_section_ai_permission)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -313,6 +311,14 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
         stringResource(R.string.settings_revoke_consent_confirm_message), stringResource(R.string.settings_revoke_consent_button), {
             vm.revokeModelConsent(); revokeConsent = false
         }, { revokeConsent = false })
+}
+
+@Composable
+internal fun ConversationHistorySheet(vm: TideEnglishViewModel, onDismiss: () -> Unit, onCheckCorrection: (CorrectionSource) -> Unit) {
+    var transcript by remember { mutableStateOf<SessionRecord?>(null) }
+    var deleteSession by remember { mutableStateOf<SessionRecord?>(null) }
+    val deletionScope = rememberCoroutineScope()
+    HistoryListSheet(vm, onDismiss = onDismiss, onSelect = { transcript = it }, onDelete = { deleteSession = it })
     deleteSession?.let { session -> ConfirmDialog(stringResource(R.string.history_delete_session_confirm_title), session.title, stringResource(R.string.common_delete), {
         deletionScope.launch { vm.deleteSession(session.id) }; deleteSession = null
     }, { deleteSession = null }) }
@@ -321,7 +327,7 @@ internal fun SettingsScreen(vm: TideEnglishViewModel, onExport: () -> Unit, onIm
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsHistorySheet(vm: TideEnglishViewModel, onDismiss: () -> Unit, onSelect: (SessionRecord) -> Unit, onDelete: (SessionRecord) -> Unit) {
+private fun HistoryListSheet(vm: TideEnglishViewModel, onDismiss: () -> Unit, onSelect: (SessionRecord) -> Unit, onDelete: (SessionRecord) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val meaning = vm.archive.preferences.meaningLanguage
     val rehearsalTitle = stringResource(R.string.practice_correction_rehearse)

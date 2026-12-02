@@ -437,6 +437,7 @@ public enum InterfaceText {
         "Type instead": "改用文字",
         "Type a reply": "输入回复",
         "Reconnecting…": "正在重连…",
+        "The rest of this reply is available in the transcript.": "这段语音较长，余下内容可看字幕。",
         "Reconnected. If you were mid-sentence, say the last part again.": "已重新连接。如果刚才没说完，可以接着说。",
         "Gemini voice disconnected. You can continue the saved conversation.": "Gemini 语音连接已断开。你可以接着刚才的对话聊。",
         "Continue last conversation": "继续上次对话",

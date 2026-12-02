@@ -185,6 +185,7 @@ struct TalkView: View {
     @ScaledMetric(relativeTo: .title2) private var targetLineHeight = 30.0
     @ScaledMetric(relativeTo: .subheadline) private var meaningLineHeight = 21.0
     @State private var dailyPreview = false
+    @State private var showHistory = false
     @State private var dailyStart: DailyPracticePlan?
     @State private var typing = false
     @State private var conversationChoice = false
@@ -227,6 +228,7 @@ struct TalkView: View {
             }
         }
         .sheet(isPresented: $typing) { TypedReplyView(coordinator: coordinator) }
+        .sheet(isPresented: $showHistory) { SessionHistoryView(coordinator: coordinator) }
         .onChange(of: coordinator.hasContinuation, initial: true) { _, waiting in
             if waiting && !coordinator.isRunning { conversationChoice = true }
         }
@@ -270,15 +272,39 @@ struct TalkView: View {
         let hasLongPassage = coordinator.displayedAssistantPassage != nil &&
             (coordinator.caption.count > 60 || coordinator.language.id == "zh")
         return VStack(alignment: .leading, spacing: 0) {
-            let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-            headerLayout {
-                Button(UI("Today’s five minutes"), systemImage: "clock") { dailyPreview = true }
-                    .font(.subheadline.weight(.medium)).frame(minHeight: 44).foregroundStyle(TideEnglishColor.accent)
-                    .disabled(coordinator.isRunning || coordinator.hasContinuation)
-                    .accessibilityIdentifier("daily-practice")
-                Spacer()
-                Text(coordinator.selectedTheme.map { $0.id == "current" ? $0.title : UI($0.title) } ?? UI(coordinator.language.talkTitle))
-                    .font(.caption).foregroundStyle(TideEnglishColor.secondary)
+            let theme = coordinator.selectedTheme.map { $0.id == "current" ? $0.title : UI($0.title) } ?? UI(coordinator.language.talkTitle)
+            let daily = Button(UI("Today’s five minutes"), systemImage: "clock") { dailyPreview = true }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44).foregroundStyle(TideEnglishColor.accent)
+                .disabled(coordinator.isRunning || coordinator.hasContinuation)
+                .accessibilityIdentifier("daily-practice")
+            let history = Button(UI("Past conversations"), systemImage: "clock.arrow.circlepath") { showHistory = true }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("talk-history")
+            let themeLabel = Text(theme).font(.caption).foregroundStyle(TideEnglishColor.secondary)
+            Group {
+                if coordinator.isRunning {
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    layout {
+                        daily
+                        Spacer(minLength: 0)
+                        themeLabel
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) {
+                                daily
+                                history
+                            }
+                            VStack(alignment: .leading, spacing: 0) {
+                                daily
+                                history
+                            }
+                        }
+                        themeLabel
+                    }
+                }
             }.padding(.top, compact ? 14 : 22)
             Rectangle().fill(TideEnglishColor.rule).frame(height: 1).padding(.top, 14)
             Spacer(minLength: compact ? 18 : 30)

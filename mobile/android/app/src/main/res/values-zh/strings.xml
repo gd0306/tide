@@ -528,6 +528,7 @@
     <string name="check_in_day_pending">%1$s · 未满 5 分钟</string>
     <string name="talk_done_speaking">说完了</string>
     <string name="talk_continue_interrupted">继续上次对话</string>
+    <string name="talk_output_limited">这段语音较长，余下内容可看字幕。</string>
     <string name="talk_reconnecting">正在重连…</string>
     <string name="talk_reconnected">已重新连接。如果刚才没说完，可以接着说。</string>
     <string name="talk_gemini_disconnected">Gemini 语音连接已断开。你可以接着刚才的对话聊。</string>
