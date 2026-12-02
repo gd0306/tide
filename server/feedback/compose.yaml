@@ -1,0 +1,25 @@
+name: tide-feedback
+services:
+  tide-feedback:
+    build: .
+    container_name: tide-feedback
+    # Host networking ensures Nginx -> 127.0.0.1:8787 arrives as loopback so TRUST_PROXY=true works.
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - tide-feedback-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 8787) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  tide-feedback-data:
+    name: tide-feedback-data
