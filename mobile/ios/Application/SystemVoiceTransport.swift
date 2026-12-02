@@ -32,6 +32,10 @@ import CoreMedia
         var analyzerCleanupStarts = 0
         var analyzerCleanupFinishes = 0
         var finishCallbacksWhileSpeaking = 0
+        var configurationChanges = 0
+        var configurationRecoveryAttempts = 0
+        var configurationRecoveries = 0
+        var configurationRecoveryFailures = 0
     }
     struct StateSnapshot: Encodable {
         var waiting: Bool
@@ -61,6 +65,9 @@ import CoreMedia
     private(set) var started = false
     private(set) var notice: String?
     private var engine: AVAudioEngine?
+    private var configurationObserver: NSObjectProtocol?
+    private var configurationRestarts = 0
+    private var inputTapInstalled = false
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
@@ -341,17 +348,60 @@ import CoreMedia
         }
         #endif
         let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let source = input.outputFormat(forBus: 0)
-        guard source.sampleRate > 0, source.channelCount > 0 else { throw SpeechError.unavailable }
         let capture = LocalSpeechPCMStream(target: format, continuation: pair.continuation)
-        pcmCapture = capture; self.engine = engine
-        input.installTap(onBus: 0, bufferSize: 1024, format: source) { buffer, _ in capture.consume(buffer) }
-        engine.prepare(); try engine.start()
+        pcmCapture = capture
+        try startCapture(on: engine, id: id) { buffer, _ in capture.consume(buffer) }
         guard accepts(id) else { throw CancellationError() }
         startingRecognition = false; startupTask = nil
         recognitionStarted(backend: "analyzer")
         startMeter(capture: capture, id: id)
+    }
+    private func installCaptureTap(on engine: AVAudioEngine, consume: @escaping AVAudioNodeTapBlock) throws {
+        let input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechError.unavailable }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: consume)
+        inputTapInstalled = true
+    }
+    private func startCapture(on engine: AVAudioEngine, id: UUID, consume: @escaping AVAudioNodeTapBlock) throws {
+        self.engine = engine; configurationRestarts = 0
+        let token = attempt
+        configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self, weak engine] _ in
+            // Hardware format changes can stop the engine without ending speech
+            // analysis. Never tear it down on Apple's internal notification queue.
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, let engine else { return }
+                self.recoverCapture(on: engine, id: id, token: token, consume: consume)
+            }
+        }
+        try installCaptureTap(on: engine, consume: consume)
+        engine.prepare(); try engine.start()
+    }
+    private func recoverCapture(on engine: AVAudioEngine, id: UUID, token: UUID, consume: @escaping AVAudioNodeTapBlock) {
+        guard attempt == token, self.engine === engine, recognitionID == id else { return }
+        #if DEBUG
+        diagnostics.configurationChanges += 1
+        #endif
+        guard accepts(id), !engine.isRunning else { return }
+        do {
+            guard configurationRestarts < 3 else { throw SpeechError.unavailable }
+            configurationRestarts += 1
+            #if DEBUG
+            diagnostics.configurationRecoveryAttempts += 1
+            #endif
+            if inputTapInstalled { engine.inputNode.removeTap(onBus: 0); inputTapInstalled = false }
+            // Keep the analyzer, owned PCM stream, transcript and quiet deadline.
+            // Conversion follows the tap's new format inside LocalSpeechPCMStream.
+            try installCaptureTap(on: engine, consume: consume)
+            engine.prepare(); try engine.start()
+            #if DEBUG
+            diagnostics.configurationRecoveries += 1
+            #endif
+        } catch {
+            #if DEBUG
+            diagnostics.configurationRecoveryFailures += 1
+            #endif
+            recognitionFailed(error)
+        }
     }
     private var meterTask: Task<Void, Never>?
     private func startMeter(capture: LocalSpeechPCMStream, id: UUID, microphone: Bool = true) {
@@ -378,18 +428,15 @@ import CoreMedia
     private func startRecognition() throws {
         guard let recognizer, recognizer.isAvailable else { throw SpeechError.unavailable }
         let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechError.unavailable }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         let id = UUID(); recognitionID = id
         guard let generation = inputGeneration else { return }
-        self.request = request; self.engine = engine
+        self.request = request
         recognitionStarted(backend: "legacy")
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, request] buffer, _ in
+        let consume: AVAudioNodeTapBlock = { [weak self, request] buffer, _ in
             request.append(buffer)
             let channel = buffer.floatChannelData?[0]
             let count = Int(buffer.frameLength)
@@ -440,8 +487,7 @@ import CoreMedia
                 }
             }
         }
-        engine.prepare()
-        try engine.start()
+        try startCapture(on: engine, id: id, consume: consume)
     }
     private func commit(generation: UInt64, recognitionID: UUID) {
         guard accepts(recognitionID) else { return }
@@ -463,6 +509,8 @@ import CoreMedia
     }
     private func stopRecognition(preservingInput: Bool = false) {
         recognitionID = UUID()
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
+        configurationObserver = nil; configurationRestarts = 0
         if !preservingInput {
             turn.cancel(); inputGeneration = nil; pauseBuffer.reset()
             silenceTask?.cancel(); silenceTask = nil
@@ -491,7 +539,11 @@ import CoreMedia
         syntheticSynthesizer.stopSpeaking(at: .immediate)
         #endif
         restartTask?.cancel(); restartTask = nil
-        if let engine { engine.inputNode.removeTap(onBus: 0); engine.stop() }
+        if let engine {
+            if inputTapInstalled { engine.inputNode.removeTap(onBus: 0) }
+            engine.stop()
+        }
+        inputTapInstalled = false
         engine = nil
         request?.endAudio(); request = nil
         recognitionTask?.cancel(); recognitionTask = nil
