@@ -1,0 +1,22 @@
+services:
+  tide-feedback:
+    build: .
+    container_name: tide-feedback
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      FEEDBACK_DB_PATH: "/data/feedback.sqlite"
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: "true"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
