@@ -11,6 +11,21 @@ class EvidenceTest {
         session.assessments += Assessment(passage.id,passage.revisionKey,Outcome.success,2,"goal","capability", listOf(WordProposal("la casa","house","casa",EvidenceKind.independent,0.95,listOf("target"),"la casa","es")))
         return session
     }
+    @Test fun speakingHelpAndImmediateImitationPreserveLearningEvidence() {
+        fun assessment(reply: String, prompt: String): Assessment? {
+            val session = SessionRecord(languageID = "en")
+            session.append(Fragment(speaker = Speaker.assistant, text = prompt, startMS = 0, endMS = 200))
+            session.append(Fragment(speaker = Speaker.user, text = reply, startMS = 300, endMS = 500))
+            val passage = session.passages[1]
+            val proposal = Assessment(passage.id, passage.revisionKey, Outcome.breakdown, 0, "Review", "", emptyList())
+            return LearningEngine.validate(proposal, session)
+        }
+        assertNull(assessment("我不太会用英语表达，能给我个开头吗？", "What did you do?"))
+        assertEquals(Outcome.uncertain, assessment("I made tea", "Try saying: “I made tea.”")?.outcome)
+        assertEquals(Outcome.breakdown, assessment("I made tea and sat outside.", "Try saying: I made tea.")?.outcome)
+        assertEquals(Outcome.breakdown, assessment("I don't know.", "Where did they go?")?.outcome)
+    }
+
     @Test fun correctionSessionCannotAwardIndependentRecall() {
         val encoded = ArchiveCodec.encode(Archive(sessions = mutableListOf(record())))
         val marked = encoded.replace("\"practiceKind\": null", "\"practiceKind\": \"correction\"")

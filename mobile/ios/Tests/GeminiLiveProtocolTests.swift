@@ -30,6 +30,11 @@ final class GeminiLiveProtocolTests: XCTestCase {
         XCTAssertEqual((setup["generationConfig"] as? [String: Any])?["responseModalities"] as? [String], ["AUDIO"])
         for key in ["inputAudioTranscription", "outputAudioTranscription", "sessionResumption"] { XCTAssertEqual((setup[key] as? [String: Any])?.count, 0) }
         XCTAssertEqual(((setup["contextWindowCompression"] as? [String: Any])?["slidingWindow"] as? [String: Any])?.count, 0)
+        let realtime = try XCTUnwrap(setup["realtimeInputConfig"] as? [String: Any])
+        let vad = try XCTUnwrap(realtime["automaticActivityDetection"] as? [String: Any])
+        XCTAssertEqual(vad["endOfSpeechSensitivity"] as? String, "END_SENSITIVITY_LOW")
+        XCTAssertEqual(vad["silenceDurationMs"] as? Int, 2_000)
+        XCTAssertEqual(realtime["activityHandling"] as? String, "START_OF_ACTIVITY_INTERRUPTS")
         XCTAssertNil(setup["historyConfig"])
         let restored = try GeminiLiveProtocol.setup(instructions: "Teach", hasHistory: true)["setup"] as? [String: Any]
         XCTAssertEqual((restored?["historyConfig"] as? [String: Any])?["initialHistoryInClientContent"] as? Bool, true)
@@ -43,6 +48,22 @@ final class GeminiLiveProtocolTests: XCTestCase {
         XCTAssertEqual((content["turns"] as? [[String: Any]])?.first?["role"] as? String, "model")
         XCTAssertNil(try GeminiLiveProtocol.history([]))
     }
+    func testManualFinishNeedsSpeechAndCanOnlySubmitOncePerTurn() throws {
+        var state = try ready()
+        state.noteInputQueued()
+        XCTAssertNil(state.finishInput())
+        _ = try consume(["voiceActivity": ["type": "ACTIVITY_START"]], &state)
+        XCTAssertTrue(state.canFinishInput)
+        XCTAssertEqual((state.finishInput()?["realtimeInput"] as? [String: Bool])?["audioStreamEnd"], true)
+        XCTAssertNil(state.finishInput())
+        _ = try consume(["serverContent": ["inputTranscription": ["text": "hello"]]], &state)
+        XCTAssertFalse(state.canFinishInput)
+        _ = try consume(["voiceActivity": ["type": "ACTIVITY_START"]], &state)
+        XCTAssertTrue(state.canFinishInput)
+        _ = try consume(["voiceActivity": ["type": "ACTIVITY_END"]], &state)
+        XCTAssertNil(state.finishInput())
+    }
+
     func testTokenProvisioningAndHeaderEndpoint() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let body = try GeminiLiveProtocol.tokenBody(now: now)

@@ -28,6 +28,16 @@ public struct GeminiLiveProtocol {
     private var inputPending = false
     private var captureStarted = false
     private var learnerSpeaking = false
+    private enum InputEnd { case idle, available, closed }
+    private var inputEnd = InputEnd.idle
+    public var canFinishInput: Bool { configured && inputEnd == .available }
+    public static var audioStreamEnd: [String: Any] { ["realtimeInput": ["audioStreamEnd": true]] }
+    public mutating func finishInput() -> [String: Any]? {
+        guard canFinishInput else { return nil }
+        inputEnd = .closed
+        return Self.audioStreamEnd
+    }
+    public mutating func setInputMuted(_ value: Bool) { inputEnd = value ? .closed : .idle }
     private var resumes = 0
     private var outputCancelled = false
     private var commandSendPending = false
@@ -80,7 +90,9 @@ public struct GeminiLiveProtocol {
         var setup: [String: Any] = ["model": Self.model, "generationConfig": ["responseModalities": ["AUDIO"]],
             "systemInstruction": ["parts": [["text": instructions]]], "inputAudioTranscription": [:], "outputAudioTranscription": [:],
             "sessionResumption": [:], "contextWindowCompression": ["slidingWindow": [:]],
-            "realtimeInputConfig": ["automaticActivityDetection": ["disabled": false], "activityHandling": "START_OF_ACTIVITY_INTERRUPTS"]]
+            "realtimeInputConfig": ["automaticActivityDetection": [
+                "disabled": false, "endOfSpeechSensitivity": "END_SENSITIVITY_LOW", "silenceDurationMs": 2_000
+            ], "activityHandling": "START_OF_ACTIVITY_INTERRUPTS"]]
         if let resumeHandle { setup["sessionResumption"] = ["handle": try checkedSecret(resumeHandle)] }
         else if hasHistory { setup["historyConfig"] = ["initialHistoryInClientContent": true] }
         return ["setup": setup]
@@ -215,13 +227,13 @@ public struct GeminiLiveProtocol {
         if let activity = event["voiceActivity"] as? [String: Any] {
             let type = activity["type"] as? String
             if type == "ACTIVITY_START" {
-                handle = nil; inputPending = true; learnerSpeaking = true
+                handle = nil; inputPending = true; learnerSpeaking = true; inputEnd = .available
                 // ASR lifecycle follows learner activity, never the model's output turn.
                 // Offset-addressed older transcripts remain independently addressable below.
                 inputTurn += 1; inputFinished = false; lastInputFinal = nil; inputText = ""; latestInputOffsetKey = nil
                 inputStart = activity["audioOffset"] == nil ? elapsedMS : try Self.offset(activity["audioOffset"])
             } else if type == "ACTIVITY_END" {
-                learnerSpeaking = false; inputPending = true
+                learnerSpeaking = false; inputPending = true; inputEnd = .closed
             }
         }
         if let content = event["serverContent"] as? [String: Any] {
@@ -231,9 +243,14 @@ public struct GeminiLiveProtocol {
             if interrupted { outputCancelled = true; update.clearPlayback = true; handle = nil }
             if let input = content["inputTranscription"] as? [String: Any] {
                 inputPending = true
-                update.events += try transcript(input, output: false, elapsed: elapsedMS, completed: &update.completedTranscriptIDs)
+                let events = try transcript(input, output: false, elapsed: elapsedMS, completed: &update.completedTranscriptIDs)
+                if input["finished"] as? Bool == true, !learnerSpeaking { inputEnd = .closed }
+                else if inputEnd == .idle, !replyActive, !events.isEmpty { inputEnd = .available }
+                update.events += events
             }
             if !outputCancelled {
+                if !learnerSpeaking, inputEnd == .available,
+                   content["outputTranscription"] != nil || content["modelTurn"] != nil { inputEnd = .closed }
                 if commandSendPending, outputTurn >= (pendingReplyTurn ?? outputTurn),
                    content["outputTranscription"] != nil || content["modelTurn"] != nil {
                     replyObservedSinceOutbound = true
@@ -271,6 +288,7 @@ public struct GeminiLiveProtocol {
                 if !replyActive {
                     if !learnerSpeaking, replyInputTurn == nil || replyInputTurn == inputTurn { inputPending = false }
                     replyInputTurn = nil
+                    if !learnerSpeaking { inputEnd = .idle }
                 }
                 outputCancelled = false; outputTurn += 1
                 outputSessionStart = nil

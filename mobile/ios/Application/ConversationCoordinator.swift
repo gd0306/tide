@@ -32,12 +32,39 @@ import TideEnglishCore
     var meaningError: String? { meanings.error }
     var canRetryMeaning: Bool { meanings.canRetry }
     private(set) var working = false
+    private(set) var canFinishSpeaking = false
+    var showsFinishSpeaking: Bool { state == .active && transport.isGeminiLive }
+    func finishSpeaking() {
+        guard state == .active, !isMuted, canFinishSpeaking else { return }
+        transport.finishInput()
+    }
     var error: String?
     var typedReplyError: String?
     var notice: String?
     private(set) var continuationReady = false
     private(set) var continuationNeedsMinutes = false
     private var continuationSession: SessionRecord?
+    private struct InterruptedCall {
+        let sessionID: UUID
+        let profile: SavedModelProfile
+        let theme: ConversationTheme?
+        let credentialRevision: UUID
+    }
+    private var interruptedCall: InterruptedCall?
+    private var interruptedRecord: SessionRecord? {
+        guard let interruptedCall, conversationProvider == .personalKey, hasAIConsent,
+              interruptedCall.credentialRevision == credentialRevision,
+              (try? modelCatalog.resolve(.voice)) == interruptedCall.profile else { return nil }
+        return store.sessions.first {
+            $0.id == interruptedCall.sessionID && $0.languageID == language.id &&
+                $0.endedAt != nil && $0.endReason == "Connection failed"
+        }
+    }
+    var canContinueInterruptedCall: Bool { state == .failed && store.error == nil && interruptedRecord != nil }
+    func continueInterruptedCall() {
+        guard canContinueInterruptedCall, let interruptedRecord else { return }
+        start(practice: nil, interrupted: interruptedRecord)
+    }
     private var continuationOwner: UUID?
     private var freeBoundaryOwner: HostedOwner?
     var hasContinuation: Bool { continuationSession != nil }
@@ -392,7 +419,9 @@ import TideEnglishCore
 
     func start() { start(practice: nil) }
 
-    func start(practice: PracticeStart?) {
+    func start(practice: PracticeStart?) { start(practice: practice, interrupted: nil) }
+
+    private func start(practice: PracticeStart?, interrupted: SessionRecord?) {
         guard !isRunning, UIApplication.shared.applicationState == .active,
               UIApplication.shared.isProtectedDataAvailable else { return }
         #if DEBUG && targetEnvironment(simulator)
@@ -402,10 +431,14 @@ import TideEnglishCore
         }
         #endif
         var theme = selectedTheme
-        var kind = continuationSession?.practiceKind
+        var kind = (interrupted ?? continuationSession)?.practiceKind
         if let practice {
             guard !hasContinuation, let prepared = practice.theme(language: language, archive: store.archive) else { return }
             theme = prepared; kind = practice.kind
+        } else if let interrupted {
+            pendingTopic = interrupted.topics.last
+            theme = interruptedCall?.theme
+            if interrupted.themeID == "current", let pendingTopic { theme = currentTheme(pendingTopic) }
         } else if let session {
             theme = session.nextTheme(selected: selectedTheme, continuing: hasContinuation)
         }
@@ -459,7 +492,8 @@ import TideEnglishCore
         error = nil; hostedAccessFailure = nil; notice = nil; lastAssessmentKey = ""
         lastLanguageCheck = ""; pendingCommands = [:]
         fallbackTask?.cancel(); fallbackPromptTask?.cancel(); retryTurn = nil; fallbackPrompts = VoicePromptQueue(); fallbackFailureNotice = nil
-        state = .connecting; isMuted = false
+        if interrupted == nil { interruptedCall = nil }
+        state = .connecting; isMuted = false; canFinishSpeaking = false
         selectedTheme = theme
         if practice != nil { pendingTopic = nil }
         var record = SessionRecord(languageID: language.id, themeID: theme?.id, title: theme?.title)
@@ -475,9 +509,10 @@ import TideEnglishCore
         #endif
         let generation = record.id
         let learner = store.learner
-        let continuing = continuationSession
+        let continuing = interrupted ?? continuationSession
         let continuingOwner = continuationOwner
-        let history = ConversationContinuation.history(continuing?.passages.map { ($0.speaker, $0.text) } ?? [])
+        let passages = continuing?.passages ?? []
+        let history = ConversationContinuation.history((interrupted == nil ? passages[...] : passages.suffix(12)).map { ($0.speaker, $0.text) })
         startingWithHistory = !history.isEmpty
         let instructions = TeachingPolicy.voice(language: language, learner: learner, theme: selectedTheme, interests: store.preferences.interests, meaningLanguage: store.preferences.meaningLanguage)
         if conversationProvider == .personalKey { client.beginVoiceCredential() }
@@ -512,7 +547,8 @@ import TideEnglishCore
                 checkingHostedAccess = false
                 try await self.transport.connect(api: client, instructions: instructions, history: history, hosted: hosted, locale: self.language.locale,
                                                  pauseSeconds: self.store.preferences.effectiveVoicePauseSeconds,
-                                                 voiceMode: profile?.voiceMode ?? .automatic)
+                                                 voiceMode: profile?.voiceMode ?? .automatic,
+                                                 requireGeminiLive: interrupted != nil)
                 self.continuationSession = nil; self.continuationOwner = nil; self.continuationReady = false
                 UserDefaults.standard.removeObject(forKey: self.continuationKey)
             }
@@ -899,9 +935,9 @@ import TideEnglishCore
         guard state == .active else { return }
         activity.learnerEngaged(now: activityNow); inactivitySeconds = nil
         conversationPace.askForHelp(after: userPassage)
-        append("instructions", conversationPace.instruction)
-        append("instructions", TeachingPolicy.help(language: language))
-        notice = "Tide will make that a little simpler."
+        if append("instructions", TeachingPolicy.help(language: language)) {
+            notice = "Tide will give you a sentence to start with."
+        }
     }
     func end(reason: String = "Ended by you") {
         guard state == .active || state == .connecting else { return }
@@ -965,7 +1001,7 @@ import TideEnglishCore
             endReason: session?.endReason, deadlineReached: api.hostedLease.map { Date() >= $0.deadline } ?? false)
         let boundary = reachedBoundary ? freeBoundaryOwner : nil
         if reachedBoundary { session?.endReason = "Time limit" }
-        transport.disconnect(); pendingCommands = [:]; working = false
+        transport.disconnect(); pendingCommands = [:]; working = false; canFinishSpeaking = false
         let endedAt = Date()
         if trackingCheckInCall { session?.voiceCountedThrough = endedAt }
         trackingCheckInCall = false
@@ -1022,8 +1058,18 @@ import TideEnglishCore
         if hasAIConsent(for: .vocabulary) { scheduleTranslation() }
     }
     private func fail(_ message: String) {
+        let interruptedGemini = state == .active && transport.isGeminiLive
+        if interruptedGemini, api.canProcessNative(), let session,
+           let profile = try? modelCatalog.resolve(.voice), profile.configuration == api.configuration,
+           interruptedRecord == nil || session.fragments.contains(where: { $0.speaker == .user && !$0.text.isEmpty }),
+           !ConversationContinuation.history(session.passages.suffix(12).map { ($0.speaker, $0.text) }).isEmpty {
+            interruptedCall = InterruptedCall(sessionID: session.id, profile: profile, theme: selectedTheme, credentialRevision: credentialRevision)
+        }
         error = message; session?.endReason = "Connection failed"
         finish(final: false); cancelReset(); state = .failed
+        if interruptedGemini, canContinueInterruptedCall {
+            error = "Gemini voice disconnected. You can continue the saved conversation."
+        }
     }
     private func save() { if let session { store.save(session) } }
     private func scheduleSave() {
@@ -1062,6 +1108,8 @@ import TideEnglishCore
     private func handle(_ event: [String: Any]) {
         guard let type = event["type"] as? String, session != nil else { return }
         switch type {
+        case "session.input.finish_availability":
+            if state == .active { canFinishSpeaking = event["available"] as? Bool == true }
         case "tideenglish.session.created":
             session?.providerID = (event["session"] as? [String: Any])?["id"] as? String
             session?.voiceSeconds = 15; save()

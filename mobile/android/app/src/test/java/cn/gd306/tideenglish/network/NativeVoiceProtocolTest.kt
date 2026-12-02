@@ -4,6 +4,22 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 class NativeVoiceProtocolTest {
+ @Test fun geminiFinishInputRequiresSpeechAndOnlyWorksOncePerTurn() {
+  val protocol = NativeVoiceProtocol(ModelProvider.GEMINI)
+  protocol.consume("""{"setupComplete":{}}""", 0)
+  assertNull(protocol.finishInput())
+  protocol.consume("""{"voiceActivity":{"type":"ACTIVITY_START"}}""", 20)
+  val frame = protocol.finishInput()
+  assertEquals(true, frame?.get("realtimeInput")?.jsonObject?.get("audioStreamEnd")?.jsonPrimitive?.boolean)
+  assertNull(protocol.finishInput())
+  protocol.consume("""{"serverContent":{"inputTranscription":{"text":"hello"}}}""", 30)
+  assertFalse(protocol.canFinishInput)
+  protocol.consume("""{"voiceActivity":{"type":"ACTIVITY_START"}}""", 40)
+  assertTrue(protocol.canFinishInput)
+  protocol.consume("""{"voiceActivity":{"type":"ACTIVITY_END"}}""", 50)
+  assertNull(protocol.finishInput())
+ }
+
  @Test fun nativeTranscriptIDsKeepChunksTogetherAndReportEmptyFinals() {
   val protocol=NativeVoiceProtocol(ModelProvider.GLM)
   val first=protocol.consume("""{"type":"response.audio_transcript.delta","response_id":"r","delta":"Use went"}""",10)

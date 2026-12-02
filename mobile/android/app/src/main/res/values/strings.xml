@@ -56,7 +56,7 @@
     <!-- Notices -->
     <string name="notice_invalid_voice_update">An invalid voice update was received.</string>
     <string name="notice_key_saved">Saved securely. Start a conversation to connect.</string>
-    <string name="notice_help_simpler">Tide will make that a little simpler.</string>
+    <string name="notice_help_simpler">Tide will give you a sentence to start with.</string>
     <string name="notice_update_send_failed">A conversation update couldn\'t be sent. You can keep speaking.</string>
     <string name="notice_voice_update_rejected">A voice update was rejected. If Tide stops responding, end this conversation and start again.</string>
     <string name="notice_time_limit_reached">You\'ve reached your conversation time limit.</string>
@@ -80,7 +80,7 @@
     <string name="talk_end_label">End</string>
     <string name="talk_transcript_label">Transcript</string>
     <string name="talk_type_button">Type instead</string>
-    <string name="talk_help_button">A little help</string>
+    <string name="talk_help_button">Give me a starter</string>
     <string name="talk_open_phone_settings">Open phone settings</string>
     <string name="talk_new_conversation_button">New conversation</string>
     <string name="talk_typed_reply_title">Say it your way.</string>
@@ -354,4 +354,7 @@
     <string name="check_in_no_time">No call time recorded</string>
     <string name="check_in_day_complete">%1$s · Checked in</string>
     <string name="check_in_day_pending">%1$s · Goal pending</string>
+    <string name="talk_done_speaking">Done speaking</string>
+    <string name="talk_continue_interrupted">Continue last conversation</string>
+    <string name="talk_gemini_disconnected">Gemini voice disconnected. You can continue the saved conversation.</string>
 </resources>

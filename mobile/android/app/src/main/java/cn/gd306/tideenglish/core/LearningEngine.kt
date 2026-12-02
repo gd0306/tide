@@ -17,8 +17,12 @@ data class LearnerState(val challenge:Int,val observationCount:Int,val nextGoal:
 object LearningEngine {
     fun validate(proposal:Assessment, session:SessionRecord):Assessment? {
         if (LanguageRegistry.get(session.languageID)==null) return null
-        val passage=session.passages.firstOrNull { it.id==proposal.passageID && it.speaker==Speaker.user } ?: return null
-        if (passage.revisionKey != proposal.revisionKey || proposal.suggestedLevel !in 0..5 || proposal.words.size>12) return null
+        val passages = session.passages
+        val index = passages.indexOfFirst { it.id == proposal.passageID && it.speaker == Speaker.user }
+        if (index < 0) return null
+        val passage = passages[index]
+        if (SpeakingSupport.isHelpRequest(passage.text) || passage.revisionKey != proposal.revisionKey || proposal.suggestedLevel !in 0..5 || proposal.words.size>12) return null
+        val modeled = index > 0 && SpeakingSupport.isModeledReply(passage, passages[index - 1], session.languageID)
         val allowed=passage.fragments.map { it.id }.toSet()
         val join: (List<String>) -> String = if (proposal.textAssemblyVersion == null) Passage::legacyJoin else Passage::join
         val evidenceText = join(passage.fragments.map { it.text })
@@ -30,12 +34,14 @@ object LearningEngine {
             val refs=join(passage.fragments.filter { word.sourceIDs.contains(it.id) }.map { it.text })
             if (!refs.containsCanonical(word.quote)) return@mapNotNull null
             var out=word
+            if (modeled && out.kind == EvidenceKind.lapse) return@mapNotNull null
             if (out.kind==EvidenceKind.independent) {
-                val modeled=session.passages.any { p -> p.speaker==Speaker.assistant && p.startMS<=passage.startMS && passage.startMS-p.endMS<90000 && join(p.fragments.map { it.text }).containsCanonical(word.form) }
-                if (session.practiceKind == "correction" || passage.fragments.any { it.meaningVisible || it.typed || it.repairAssisted == true } || modeled) out=out.copy(kind=EvidenceKind.assisted)
+                val recentlyModeled=passages.any { p -> p.speaker==Speaker.assistant && p.startMS<=passage.startMS && passage.startMS-p.endMS<90000 && join(p.fragments.map { it.text }).containsCanonical(word.form) }
+                if (session.practiceKind == "correction" || passage.fragments.any { it.meaningVisible || it.typed || it.repairAssisted == true } || modeled || recentlyModeled) out=out.copy(kind=EvidenceKind.assisted)
             }
             out
         }
+        if (modeled) return proposal.copy(outcome = Outcome.uncertain, nextGoal = "", capability = "", words = words)
         return proposal.copy(nextGoal=proposal.nextGoal.take(300),capability=proposal.capability.take(160),words=words)
     }
     fun project(sessions:List<SessionRecord>,languageID:String=LanguageRegistry.defaultID,hiddenWords:List<String> = emptyList(),now:Double=nowSeconds()):LearnerState {

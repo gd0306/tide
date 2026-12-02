@@ -56,7 +56,7 @@
     <!-- Notices -->
     <string name="notice_invalid_voice_update">Se recibió una actualización de voz no válida.</string>
     <string name="notice_key_saved">Clave guardada en este dispositivo.</string>
-    <string name="notice_help_simpler">Vamos a hacerlo más sencillo.</string>
+    <string name="notice_help_simpler">Te daremos una frase para empezar.</string>
     <string name="notice_update_send_failed">No se pudo enviar una actualización. Puedes seguir hablando.</string>
     <string name="notice_voice_update_rejected">OpenAI rechazó una actualización de voz. Si deja de responder, reinicia la conversación.</string>
     <string name="notice_time_limit_reached">Se alcanzó el límite de tiempo.</string>
@@ -80,7 +80,7 @@
     <string name="talk_end_label">Terminar</string>
     <string name="talk_transcript_label">Texto</string>
     <string name="talk_type_button">Escribir</string>
-    <string name="talk_help_button">Una pista</string>
+    <string name="talk_help_button">Dame una frase para empezar</string>
     <string name="talk_open_phone_settings">Abrir ajustes del teléfono</string>
     <string name="talk_new_conversation_button">Nueva conversación</string>
     <string name="talk_typed_reply_title">Dilo a tu manera.</string>
@@ -354,4 +354,7 @@
     <string name="check_in_no_time">Sin tiempo de llamada registrado</string>
     <string name="check_in_day_complete">%1$s · Meta cumplida</string>
     <string name="check_in_day_pending">%1$s · Meta pendiente</string>
+    <string name="talk_done_speaking">Ya terminé de hablar</string>
+    <string name="talk_continue_interrupted">Continuar la última conversación</string>
+    <string name="talk_gemini_disconnected">Se interrumpió la voz de Gemini. Puedes continuar la conversación guardada.</string>
 </resources>

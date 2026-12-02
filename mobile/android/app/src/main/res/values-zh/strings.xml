@@ -154,7 +154,7 @@
   <string name="error_transport_audio_stopped">语音音频意外停止。你的对话已保存。</string>
   <string name="notice_invalid_voice_update">收到无效的语音更新。</string>
   <string name="notice_key_saved">已安全保存。开始对话即可连接。</string>
-  <string name="notice_help_simpler">潮语 会说得更简单一些。</string>
+  <string name="notice_help_simpler">潮语会给你一句可以开口的话。</string>
   <string name="notice_update_send_failed">无法发送对话更新。你可以继续说话。</string>
   <string name="notice_voice_update_rejected">语音更新被拒绝。如 潮语 停止响应，请结束本次对话后重新开始。</string>
   <string name="notice_time_limit_reached">已达到你设置的对话时长上限。</string>
@@ -176,7 +176,7 @@
   <string name="talk_end_label">结束</string>
   <string name="talk_transcript_label">对话记录</string>
   <string name="talk_type_button">改用文字</string>
-  <string name="talk_help_button">一点提示</string>
+  <string name="talk_help_button">给我个开头</string>
   <string name="talk_open_phone_settings">打开设备设置</string>
   <string name="talk_new_conversation_button">新对话</string>
   <string name="talk_typed_reply_title">用你的方式表达。</string>
@@ -526,4 +526,7 @@
     <string name="check_in_no_time">当天暂无通话记录</string>
     <string name="check_in_day_complete">%1$s · 已打卡</string>
     <string name="check_in_day_pending">%1$s · 未满 5 分钟</string>
+    <string name="talk_done_speaking">说完了</string>
+    <string name="talk_continue_interrupted">继续上次对话</string>
+    <string name="talk_gemini_disconnected">Gemini 语音连接已断开。你可以接着刚才的对话聊。</string>
 </resources>

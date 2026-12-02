@@ -20,6 +20,15 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
  private var replyActive=false
  private var pendingOutput=false
  private var muted=false
+ private enum class InputEnd { IDLE, AVAILABLE, CLOSED }
+ private var inputEnd = InputEnd.IDLE
+ private var learnerSpeaking = false
+ val canFinishInput get() = provider == ModelProvider.GEMINI && configured && !muted && inputEnd == InputEnd.AVAILABLE
+ fun finishInput(): JsonObject? {
+  if (!canFinishInput) return null
+  inputEnd = InputEnd.CLOSED
+  return buildJsonObject { put("realtimeInput", buildJsonObject { put("audioStreamEnd", true) }) }
+ }
  private var discardPendingGlm=false
  val hasActiveOutput get() = if(provider==ModelProvider.GLM) activeResponses.isNotEmpty() else replyActive
  fun requestOutput() { pendingOutput=true }
@@ -32,6 +41,7 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
  fun setMuted(value:Boolean):Boolean {
   if(muted==value) return false
   muted=value
+  inputEnd = if (value) InputEnd.CLOSED else InputEnd.IDLE
   return value && cancelOutput()
  }
  private var inputTurn=0
@@ -67,13 +77,22 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
    if(event["goAway"]!=null) throw NativeVoiceException("This native voice session is ending. Reconnect to continue.")
    if(event["setupComplete"] is JsonObject) { configured=true; events+=started() }
    val activity=event["voiceActivity"] as? JsonObject
-   if(activity?.str("type")=="ACTIVITY_START") { inputTurn++;inputStart=elapsed;lastInputFinal=null;pendingOutput=true }
+   when (activity?.str("type")) {
+    "ACTIVITY_START" -> {
+     inputTurn++; inputStart = elapsed; lastInputFinal = null; pendingOutput = true
+     learnerSpeaking = !muted
+     if (!muted) inputEnd = InputEnd.AVAILABLE
+    }
+    "ACTIVITY_END" -> { learnerSpeaking = false; inputEnd = InputEnd.CLOSED }
+   }
    val content=event["serverContent"] as? JsonObject
    if(content!=null) {
     require(configured)
     if(content["interrupted"]?.jsonPrimitive?.booleanOrNull==true) { interrupted=true; clear=true }
     (content["inputTranscription"] as? JsonObject)?.takeIf { !muted }?.let { value ->
      val text=value.str("text") ?: "";val final=value["finished"]?.jsonPrimitive?.booleanOrNull==true
+     if (final && !learnerSpeaking) inputEnd = InputEnd.CLOSED
+     else if (inputEnd == InputEnd.IDLE && !replyActive && text.isNotBlank()) inputEnd = InputEnd.AVAILABLE
      if(text.isNotEmpty()) pendingOutput=true
      if(!final || text.isNotEmpty() && text!=lastInputFinal) {
       val offset=value.str("startOffset")?.let { offsetMS(it) }
@@ -83,14 +102,20 @@ class NativeVoiceProtocol(private val provider:ModelProvider) {
     }
     if(muted && (content["modelTurn"]!=null || content["outputTranscription"]!=null)) interrupted=true
     if(!interrupted) {
-     if(!replyActive && (content["modelTurn"]!=null || content["outputTranscription"]!=null)) { replyActive=true;events+=json("response.created") }
+     if(!replyActive && (content["modelTurn"]!=null || content["outputTranscription"]!=null)) {
+      if (!learnerSpeaking && inputEnd == InputEnd.AVAILABLE) inputEnd = InputEnd.CLOSED
+      replyActive=true;events+=json("response.created")
+     }
      (content["outputTranscription"] as? JsonObject)?.let { value -> val offset=value.str("startOffset")?.let { offsetMS(it) };append(events,completed,if(offset!=null) "output:$outputTurn:offset:$offset" else "output:$outputTurn",value.str("text") ?: "",value["finished"]?.jsonPrimitive?.booleanOrNull==true,true,outputStart+(offset ?: 0),elapsed,cumulative=offset!=null) }
      val parts=(content["modelTurn"] as? JsonObject)?.get("parts") as? JsonArray
      require(parts==null || parts.size<=64)
      parts?.forEach { part -> (part.jsonObject["inlineData"] as? JsonObject)?.let { blob -> require(blob.str("mimeType")=="audio/pcm;rate=24000"); audio+=decodeAudio(blob.str("data")) } }
      require(audio.sumOf { it.size }<=96000)
     }
-    if(content["turnComplete"]?.jsonPrimitive?.booleanOrNull==true) { complete=true; interrupted=false;replyActive=false;pendingOutput=false; outputTurn++; outputStart=elapsed; events+=json("response.done") }
+    if(content["turnComplete"]?.jsonPrimitive?.booleanOrNull==true) {
+     if (!learnerSpeaking) inputEnd = InputEnd.IDLE
+     complete=true; interrupted=false;replyActive=false;pendingOutput=false; outputTurn++; outputStart=elapsed; events+=json("response.done")
+    }
    }
   }
   require(cancelled.size<=2048)

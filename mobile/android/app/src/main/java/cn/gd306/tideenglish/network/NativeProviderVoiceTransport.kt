@@ -5,6 +5,7 @@ import cn.gd306.tideenglish.core.GEMINI_LIVE_BASE
 import cn.gd306.tideenglish.core.GEMINI_LIVE_MODEL
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import cn.gd306.tideenglish.core.ModelProvider
 import cn.gd306.tideenglish.core.ProviderConfiguration
 import java.io.IOException
@@ -26,6 +27,7 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
  var onFailure:((String)->Unit)?=null
  var onLevels:((Double,Double)->Unit)?=null
  var onCapability:((String)->Unit)?=null
+ private var reportedFinishInput = false
  private val client=OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).cookieJar(CookieJar.NO_COOKIES).cache(null).connectTimeout(20,TimeUnit.SECONDS).readTimeout(0,TimeUnit.SECONDS).build()
  private val audio=NativeRealtimeAudio(context,scope)
  private var socket:WebSocket?=null
@@ -59,8 +61,24 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    override fun onOpen(webSocket:WebSocket,response:Response) { scope.launch(Dispatchers.Main.immediate) { if(epoch==attempt) { socket=webSocket;try { send(setup(config.provider,instructions,history.isNotEmpty())) } catch(_:Exception) { fail(epoch,NativeVoiceException("Native voice setup could not be sent.")) } } else webSocket.cancel() } }
    override fun onMessage(webSocket:WebSocket,text:String) { scope.launch(Dispatchers.Main.immediate) { consume(epoch,text) } }
    override fun onMessage(webSocket:WebSocket,bytes:okio.ByteString) { if(bytes.size<=262144) onMessage(webSocket,bytes.utf8()) else fail(epoch,NativeVoiceException("Native voice returned an invalid response.")) }
-   override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?) { fail(epoch,NativeVoiceException("Native voice could not connect.",response?.code in listOf(404,501))) }
-   override fun onClosed(webSocket:WebSocket,code:Int,reason:String) { fail(epoch,NativeVoiceException("Native voice disconnected. Please reconnect.")) }
+   override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+    fail(epoch, NativeVoiceException("Native voice could not connect.", response?.code in listOf(404, 501)),
+     http = response?.code ?: 0, network = when (t) {
+      is java.net.SocketTimeoutException -> "timeout"
+      is java.net.UnknownHostException -> "dns"
+      is java.net.ConnectException -> "connect"
+      is IOException -> "io"
+      else -> "transport"
+     })
+   }
+   override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+    if (config.provider == ModelProvider.GEMINI) {
+     fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect."), close = code)
+    }
+   }
+   override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+    fail(epoch, NativeVoiceException("Native voice disconnected. Please reconnect."), close = code)
+   }
   })
   try {
    withTimeout(20000) { ready.await() };ensureCurrent(epoch)
@@ -103,14 +121,19 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    if(update.configured && startup?.isCompleted==false) startup?.complete(Unit)
    if(update.clearPlayback) audio.clearPlayback()
    if(started) {
+    reportFinishInputAvailability()
     update.events.filter { it.str("type")!="session.started" }.forEach { onEvent?.invoke(it) }
     update.completedTranscriptIDs.distinct().forEach { onEvent?.invoke(finalizedTranscript(it)) }
     update.audio.filter { !isMuted }.forEach { if(!audio.enqueue(it)) throw NativeVoiceException("Voice playback could not keep up. Please reconnect.") }
    }
   } catch(e:Exception) { fail(epoch,if(e is NativeVoiceException) e else NativeVoiceException("Native voice returned an invalid response.")) }
  }
- private fun fail(epoch:Long,error:NativeVoiceException) { scope.launch(Dispatchers.Main.immediate) {
+ private fun fail(epoch:Long,error:NativeVoiceException,http:Int=0,close:Int=0,network:String="none") { scope.launch(Dispatchers.Main.immediate) {
   if(epoch!=attempt) return@launch
+  if (selected?.provider == ModelProvider.GEMINI) {
+   val stage = if (started) "live" else "setup"
+   Log.i("GeminiLive", "stage=$stage http=$http websocket=$close network=$network")
+  }
   if(startup?.isCompleted==false) startup?.completeExceptionally(error)
   else { disconnect();onFailure?.invoke(error.message ?: "Native voice disconnected.") }
  } }
@@ -165,6 +188,25 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    }
   }
  }
+ fun finishInput() {
+  if (!started || isMuted || configuration() != selected) return
+  val frame = state?.finishInput() ?: return
+  try {
+   send(frame)
+   reportFinishInputAvailability()
+  } catch (_: Exception) {
+   fail(attempt, NativeVoiceException("Native voice could not keep up. Please reconnect."))
+  }
+ }
+ private fun reportFinishInputAvailability() {
+  val available = started && state?.canFinishInput == true
+  if (available == reportedFinishInput) return
+  reportedFinishInput = available
+  onEvent?.invoke(buildJsonObject {
+   put("type", "session.input.finish_availability")
+   put("available", available)
+  })
+ }
  fun setMuted(value:Boolean) { scope.launch(Dispatchers.Main.immediate) {
   if(isMuted==value) return@launch
   isMuted=value;audio.muted=value
@@ -180,9 +222,10 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
    }
    if(cancelled) onEvent?.invoke(NativeVoiceProtocol.json("response.done"))
   } else state?.setMuted(false)
+  reportFinishInputAvailability()
  } }
  fun close() { if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) disconnect() else android.os.Handler(android.os.Looper.getMainLooper()).post { disconnect() } }
- private fun disconnect() { if(started) onEvent?.invoke(buildJsonObject { put("type","session.usage.updated");put("usage",buildJsonObject { put("seconds",maxOf(0L,SystemClock.elapsedRealtime()-began)/1000.0) }) });attempt++;started=false;historyReady?.cancel();historyReady=null;pendingHistory.clear();startup?.cancel();startup=null;socket?.cancel();socket=null;audio.close();state=null;selected=null }
+ private fun disconnect() { if(started) onEvent?.invoke(buildJsonObject { put("type","session.usage.updated");put("usage",buildJsonObject { put("seconds",maxOf(0L,SystemClock.elapsedRealtime()-began)/1000.0) }) });attempt++;started=false;reportedFinishInput=false;historyReady?.cancel();historyReady=null;pendingHistory.clear();startup?.cancel();startup=null;socket?.cancel();socket=null;audio.close();state=null;selected=null }
  private fun ensureCurrent(epoch:Long) { if(epoch!=attempt || configuration()!=selected) throw CancellationException() }
  private suspend fun geminiToken(key:String):String {
   val now=Instant.now()
@@ -212,6 +255,11 @@ class NativeProviderVoiceTransport(context:Context,private val scope:CoroutineSc
  private fun setup(provider:ModelProvider,instructions:String,history:Boolean):JsonObject=if(provider==ModelProvider.GLM) buildJsonObject {
   put("type","session.update");put("session",buildJsonObject { put("modalities",buildJsonArray { add(JsonPrimitive("audio"));add(JsonPrimitive("text")) });put("input_audio_format","wav");put("output_audio_format","pcm");put("instructions",instructions);put("turn_detection",buildJsonObject { put("type","server_vad") });put("beta_fields",buildJsonObject { put("chat_mode","audio");put("tts_source","e2e");put("auto_search",false) });put("tools",JsonArray(emptyList())) })
  } else buildJsonObject { put("setup",buildJsonObject {
-  put("model",GEMINI_LIVE_MODEL);put("generationConfig",buildJsonObject { put("responseModalities",buildJsonArray { add(JsonPrimitive("AUDIO")) }) });put("systemInstruction",buildJsonObject { put("parts",buildJsonArray { add(buildJsonObject { put("text",instructions) }) }) });put("inputAudioTranscription",buildJsonObject {});put("outputAudioTranscription",buildJsonObject {});put("sessionResumption",buildJsonObject {});put("realtimeInputConfig",buildJsonObject { put("automaticActivityDetection",buildJsonObject { put("disabled",false) });put("activityHandling","START_OF_ACTIVITY_INTERRUPTS") });put("contextWindowCompression",buildJsonObject { put("slidingWindow",buildJsonObject {}) });if(history) put("historyConfig",buildJsonObject { put("initialHistoryInClientContent",true) })
+  put("model",GEMINI_LIVE_MODEL);put("generationConfig",buildJsonObject { put("responseModalities",buildJsonArray { add(JsonPrimitive("AUDIO")) }) });put("systemInstruction",buildJsonObject { put("parts",buildJsonArray { add(buildJsonObject { put("text",instructions) }) }) });put("inputAudioTranscription",buildJsonObject {});put("outputAudioTranscription",buildJsonObject {});put("sessionResumption",buildJsonObject {});put("realtimeInputConfig",buildJsonObject { put("automaticActivityDetection", buildJsonObject {
+    put("disabled", false)
+    put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+    put("silenceDurationMs", 2_000)
+   })
+   put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS") });put("contextWindowCompression",buildJsonObject { put("slidingWindow",buildJsonObject {}) });if(history) put("historyConfig",buildJsonObject { put("initialHistoryInClientContent",true) })
  }) }
 }

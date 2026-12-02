@@ -11,6 +11,27 @@ final class LearningTests: XCTestCase {
         s.assessments = [Assessment(passageID: p.id, revisionKey: p.revisionKey, outcome: .success, suggestedLevel: 2, nextGoal: "Fortell mer.", capability: "Describes a past outing", words: [WordProposal(lemma: "å gå", meaning: "to go", form: "gikk", kind: kind, confidence: 0.95, sourceIDs: p.fragments.map(\.id), quote: "Jeg gikk i skogen.")], createdAt: date, context: theme)]
         return s
     }
+    func testSpeakingHelpAndImmediateImitationPreserveLearningEvidence() throws {
+        func session(reply: String, prompt: String) -> SessionRecord {
+            var session = SessionRecord(languageID: "en")
+            session.append(Fragment(speaker: .assistant, text: prompt, startMS: 0, endMS: 200))
+            session.append(Fragment(speaker: .user, text: reply, startMS: 300, endMS: 500))
+            let passage = session.passages[1]
+            session.assessments = [Assessment(passageID: passage.id, revisionKey: passage.revisionKey,
+                outcome: .breakdown, suggestedLevel: 0, nextGoal: "Review", capability: "", words: [], createdAt: .now, context: "free")]
+            return session
+        }
+
+        let help = session(reply: "我不太会用英语表达，能给我个开头吗？", prompt: "What did you do?")
+        XCTAssertNil(LearningEngine.validate(help.assessments[0], session: help))
+        let imitation = session(reply: "I made tea", prompt: "Try saying: “I made tea.”")
+        XCTAssertEqual(LearningEngine.validate(imitation.assessments[0], session: imitation)?.outcome, .uncertain)
+        let ownWords = session(reply: "I made tea and sat outside.", prompt: "Try saying: I made tea.")
+        XCTAssertEqual(LearningEngine.validate(ownWords.assessments[0], session: ownWords)?.outcome, .breakdown)
+        let genuineAnswer = session(reply: "I don't know.", prompt: "Where did they go?")
+        XCTAssertEqual(LearningEngine.validate(genuineAnswer.assessments[0], session: genuineAnswer)?.outcome, .breakdown)
+    }
+
     func testCorrectionSessionCannotAwardIndependentRecall() throws {
         let data = try JSONEncoder().encode(fixture())
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

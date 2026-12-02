@@ -43,9 +43,9 @@ object ConversationProviderPolicy {
 
 /** The same short, valid message history can be passed to either voice provider. */
 object ConversationHistory {
-    fun messages(session: SessionRecord?): JsonArray {
+    fun messages(session: SessionRecord?, maximumPassages: Int = 40): JsonArray {
         val result = mutableListOf<JsonElement>()
-        for (passage in session?.passages.orEmpty().takeLast(40).asReversed()) {
+        for (passage in session?.passages.orEmpty().takeLast(maximumPassages.coerceIn(0, 40)).asReversed()) {
             if (passage.text.isBlank() || passage.text.any { (it.code < 32 && it !in "\t\n\r") || it.code == 127 }) continue
             val text = utf8Prefix(passage.text.trim(), 4_000)
             val item = buildJsonObject {

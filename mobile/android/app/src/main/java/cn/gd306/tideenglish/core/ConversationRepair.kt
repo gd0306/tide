@@ -174,7 +174,7 @@ class ConversationRepairSession {
         if (index < 0 || index + 1 >= passages.size) return null
         val user = passages[index]
         val assistant = passages[index + 1]
-        if (assistant.id != assistantPassageID || assistant.speaker != Speaker.assistant || !canCheck(user) ||
+        if (assistant.id != assistantPassageID || assistant.speaker != Speaker.assistant || SpeakingSupport.isHelpRequest(user.text) || !canCheck(user) ||
             !validPracticeText(assistant.text, 4_000)) return null
         if (!session.id.equals(seenSession, ignoreCase = true)) {
             seenSession = session.id

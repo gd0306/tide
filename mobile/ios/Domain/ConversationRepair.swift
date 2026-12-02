@@ -201,6 +201,7 @@ public struct ConversationRepairSession: Sendable {
               index + 1 < passages.count else { return nil }
         let user = passages[index], assistant = passages[index + 1]
         guard assistant.speaker == .assistant, assistant.id == assistantPassageID,
+              !SpeakingSupport.isHelpRequest(user.text),
               PracticeCorrectionResult.canCheck(user), PracticeLibrary.validText(assistant.text, limit: 4_000) else { return nil }
         if seenSession != session.id { seenSession = session.id; seenSources.removeAll() }
         guard seenSources.insert(Source(passageID: user.id, revisionKey: user.revisionKey)).inserted else { return nil }

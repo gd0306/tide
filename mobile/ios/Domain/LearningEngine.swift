@@ -31,10 +31,14 @@ public struct LearnerState: Sendable {
 
 public enum LearningEngine {
     public static func validate(_ proposal: Assessment, session: SessionRecord) -> Assessment? {
+        let passages = session.passages
         guard LanguageRegistry.module(for: session.languageID) != nil,
-              let passage = session.passages.first(where: { $0.id == proposal.passageID && $0.speaker == .user }),
+              let index = passages.firstIndex(where: { $0.id == proposal.passageID && $0.speaker == .user }) else { return nil }
+        let passage = passages[index]
+        guard !SpeakingSupport.isHelpRequest(passage.text),
               passage.revisionKey == proposal.revisionKey,
               (0...5).contains(proposal.suggestedLevel), proposal.words.count <= 12 else { return nil }
+        let modeled = index > 0 && SpeakingSupport.isModeledReply(passage, after: passages[index - 1], languageID: session.languageID)
         let allowed = Set(passage.fragments.map(\.id))
         // Re-evaluate saved evidence with the same assembly it was originally judged against.
         let join = proposal.textAssemblyVersion == nil ? Passage.legacyJoin : Passage.join
@@ -42,6 +46,11 @@ public enum LearningEngine {
         var validated = proposal
         validated.nextGoal = String(validated.nextGoal.prefix(300))
         validated.capability = String(validated.capability.prefix(160))
+        if modeled {
+            validated.outcome = .uncertain
+            validated.nextGoal = ""
+            validated.capability = ""
+        }
         validated.words = proposal.words.compactMap { word in
             guard word.language == session.languageID,
                   !word.sourceIDs.isEmpty, Set(word.sourceIDs).isSubset(of: allowed),
@@ -53,13 +62,14 @@ public enum LearningEngine {
             let refs = join(passage.fragments.filter { word.sourceIDs.contains($0.id) }.map(\.text))
             guard refs.localizedCaseInsensitiveContains(word.quote) else { return nil }
             var result = word
+            if modeled && result.kind == .lapse { return nil }
             if result.kind == .independent {
                 // A visible meaning or immediate imitation is supporting evidence, never independent recall.
-                let recentlyModeled = session.passages.contains {
+                let recentlyModeled = passages.contains {
                     $0.speaker == .assistant && $0.startMS <= passage.startMS && passage.startMS - $0.endMS < 90_000 &&
                     join($0.fragments.map(\.text)).localizedCaseInsensitiveContains(word.form)
                 }
-                if session.practiceKind == "correction" || passage.fragments.contains(where: { $0.meaningVisible || $0.typed || $0.repairAssisted == true }) || recentlyModeled { result.kind = .assisted }
+                if session.practiceKind == "correction" || passage.fragments.contains(where: { $0.meaningVisible || $0.typed || $0.repairAssisted == true }) || modeled || recentlyModeled { result.kind = .assisted }
             }
             return result
         }

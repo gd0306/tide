@@ -82,6 +82,9 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $onboarding) { OnboardingView(coordinator: coordinator) { coordinator.store.updatePreferences { $0.hasOnboarded = true }; onboarding = false } }
         .alert(UI("A little interruption"), isPresented: Binding(get: { coordinator.error != nil || coordinator.store.error != nil }, set: { if !$0 { coordinator.error = nil; coordinator.store.error = nil; coordinator.hostedAccessFailure = nil } })) {
+            if coordinator.canContinueInterruptedCall {
+                Button(UI("Continue last conversation")) { coordinator.continueInterruptedCall() }
+            }
             if coordinator.personalKeyFailure != nil {
                 Button(UI("Review model settings")) {
                     coordinator.error = nil; coordinator.store.error = nil
@@ -297,11 +300,19 @@ struct TalkView: View {
             }
             controls(stacked: scrollPage).padding(.top, compact ? 16 : 20)
             Group {
+                if coordinator.showsFinishSpeaking {
+                    Button(UI("Done speaking"), systemImage: "checkmark") { coordinator.finishSpeaking() }
+                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        .disabled(!coordinator.canFinishSpeaking || coordinator.isMuted)
+                        .accessibilityIdentifier("finish-speaking")
+                }
                 let actionLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 24))
                 actionLayout {
                     if coordinator.state == .active {
                         Button(UI("Type instead"), systemImage: "keyboard") { typing = true }
-                        Button(UI("A little help"), systemImage: "sparkles") { coordinator.help() }
+                        Button(UI("Give me a starter"), systemImage: "sparkles") { coordinator.help() }
+                    } else if coordinator.canContinueInterruptedCall {
+                        Button(UI("Continue last conversation"), systemImage: "arrow.clockwise") { coordinator.continueInterruptedCall() }
                     }
                 }.font(.caption)
             }.frame(minHeight: compact ? 28 : 42).accessibilityHidden(coordinator.state != .active && coordinator.session == nil)

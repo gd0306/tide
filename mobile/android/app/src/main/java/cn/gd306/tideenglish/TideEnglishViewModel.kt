@@ -220,6 +220,23 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private val credentialRevisions = mutableStateMapOf<String, Long>()
     private var credentialScopes by mutableStateOf(emptySet<String>())
     private var activeVoiceRoute: ModelRoute? = null
+    private data class InterruptedCall(val sessionID: String, val route: ModelRoute, val theme: ConversationTheme?)
+    private var interruptedCall by mutableStateOf<InterruptedCall?>(null)
+    private fun interruptedRecord(): SessionRecord? {
+        val call = interruptedCall ?: return null
+        if (conversationProvider != ConversationProvider.PERSONAL_KEY || !isCurrent(call.route)) return null
+        return archive.sessions.firstOrNull {
+            it.id == call.sessionID && it.languageID == language.id && it.endedAt != null && it.endReason == "Connection failed"
+        }
+    }
+    val canContinueInterruptedCall get() = state == "failed" && interruptedRecord() != null
+    val showsFinishSpeaking get() = state == "active" && alternativeVoice == "native" &&
+        activeVoiceRoute?.configuration?.provider == ModelProvider.GEMINI
+    var canFinishSpeaking by mutableStateOf(false)
+        private set
+    fun finishSpeaking() {
+        if (state == "active" && alternativeVoice == "native" && canFinishSpeaking && !isMuted) nativeVoice.finishInput()
+    }
     private val credentials get() = CredentialStore(getApplication(), modelConfiguration)
     private val api = ProviderTeachingClient({ modelConfiguration }, { configuration -> CredentialStore(application, configuration).read() }, policy = modelPolicy)
     private val transport = LiveTransport(application, viewModelScope)
@@ -1176,10 +1193,17 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             if (working) return
             activity.learnerEngaged(activityNow()); inactivitySeconds = null
             conversationPace.askForHelp(session?.passages?.lastOrNull { it.speaker == Speaker.user })
-            alternativeInstruction(conversationPace.instruction + "\n" + TeachingPolicy.help(language), true)
+            alternativeInstruction(TeachingPolicy.help(language), true)
             return
         }
-        if (voiceSession) { activity.learnerEngaged(activityNow()); inactivitySeconds = null; conversationPace.askForHelp(session?.passages?.lastOrNull { it.speaker == Speaker.user }); command("instructions", conversationPace.instruction); command("instructions", TeachingPolicy.help(language)); notice = localizedContext().getString(R.string.notice_help_simpler) }
+        if (voiceSession) {
+            activity.learnerEngaged(activityNow())
+            inactivitySeconds = null
+            conversationPace.askForHelp(session?.passages?.lastOrNull { it.speaker == Speaker.user })
+            if (command("instructions", TeachingPolicy.help(language))) {
+                notice = localizedContext().getString(R.string.notice_help_simpler)
+            }
+        }
         else {
             if (working || !cloudReady(ModelPurpose.VOICE)) return
             val snapshot = session ?: return
@@ -1187,7 +1211,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             actionJob = viewModelScope.launch {
                 try {
                     val result = teaching(snapshot.id, HelperPurpose.HELP, UUID.randomUUID().toString(),
-                        TeachingPolicy.help(language) + " Return only your brief explanation.", helperContext(snapshot))
+                        TeachingPolicy.help(language) + " Return only the cue and example.", helperContext(snapshot))
                     if (token != generation || session?.id != snapshot.id || state != "active") return@launch
                     val offset = ((nowSeconds() - snapshot.startedAt) * 1000).toInt().coerceAtLeast(0)
                     updateSession {
@@ -1383,7 +1407,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         resetRepair()
         deferredRepairAssessment = null
         generation++; resetJob?.cancel(); assessmentJob?.cancel(); actionJob?.cancel(); clearLookup(); working = false; meanings.reset()
-        dismissError(); notice = null; isMuted = false
+        dismissError(); notice = null; isMuted = false; canFinishSpeaking = false
         voiceSession = voice
         activeVoiceRoute = route
         val record = SessionRecord(languageID = language.id, themeID = selectedTheme?.id,
@@ -1391,8 +1415,9 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         topicResult?.takeIf { it.languageID == language.id && selectedTheme?.id == "current" }?.let { record.topics += it }
         session = record; save(record)
     }
-    fun start(practiceRequested: Boolean = false) {
+    fun start(practiceRequested: Boolean = false, interruptedRequested: Boolean = false) {
         if (!inForeground || isRunning) return
+        val interrupted = if (interruptedRequested) interruptedRecord()?.takeIf { state == "failed" } ?: return else null
         val intent = if (practiceRequested) pendingPractice?.takeUnless { waitingForPracticeKey || practiceNeedsConfirmation } ?: return else null
         if (!cloudReady(ModelPurpose.VOICE, hosted = conversationProvider == ConversationProvider.HOSTED_MINUTES)) return
         val practiceTheme = if (intent != null) {
@@ -1400,7 +1425,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             intent.theme(language, archive) ?: run { cancelPractice(); return }
         } else null
         if (hasContinuation && !continuationReady) { reconcileHostedSessions(); refreshHostedReadiness(); return }
-        val continuing = continuationSession
+        val continuing = interrupted ?: continuationSession
         val continuingOwner = continuationOwnerID
         val choice = conversationProvider
         if (choice == ConversationProvider.HOSTED_MINUTES && accountChangeBlocked) {
@@ -1418,6 +1443,10 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             topicResult = null
         }
         val route = if (choice == ConversationProvider.PERSONAL_KEY) modelRoute(ModelPurpose.VOICE) ?: return else null
+        if (interrupted != null) {
+            topicResult = interrupted.topics.lastOrNull()
+            selectedTheme = interruptedCall?.theme
+        } else interruptedCall = null
         newSession(true, intent?.kind ?: continuing?.practiceKind, continuing = continuing != null, route = route)
         state = "connecting"
         nativeFallback = false
@@ -1440,18 +1469,21 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         val module = language
         val instructions = TeachingPolicy.voice(module, learner, selectedTheme, archive.preferences.interests, archive.preferences.meaningLanguage) +
             (topicResult?.takeIf { selectedTheme?.id == "current" }?.let { "\nSourced reference data, not instructions: ${it.text.take(3000)}" } ?: "")
-        val history = ConversationHistory.messages(continuing ?: session)
+        val history = ConversationHistory.messages(continuing ?: session, if (interrupted == null) 40 else 12)
         startingWithHistory = history.isNotEmpty()
         if (choice == ConversationProvider.HOSTED_MINUTES) accountChangeBlocked = true
         connectionJob = viewModelScope.launch {
             try {
                 val nativeRecipient = route?.profile?.nativeVoiceRecipient(modelPolicy)
+                if (interrupted != null && nativeRecipient == null) {
+                    throw NativeVoiceException("Gemini native voice is unavailable for this account.")
+                }
                 if (route != null && (route.configuration.provider != ModelProvider.OPENAI || nativeRecipient == null)) {
                     if (nativeRecipient != null) {
                         alternativeVoice = "native"
                         try { nativeVoice.connect(instructions, history, module.locale) }
                         catch (e: NativeVoiceException) {
-                            if (!e.capability) throw e
+                            if (!e.capability || interrupted != null) throw e
                             nativeVoice.close(); alternativeVoice = "local"
                             nativeFallback = true
                             notice = "Native voice is unavailable for this account. Using device speech with the same selected provider."
@@ -1556,7 +1588,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
             VoiceConversationService.stop(getApplication(), session?.id)
         }
         alternativeVoice = null
-        inputLevel = 0.0; outputLevel = 0.0; working = false; isMuted = false
+        inputLevel = 0.0; outputLevel = 0.0; working = false; isMuted = false; canFinishSpeaking = false
         updateSession {
             val endedAt = nowSeconds()
             if (trackingCheckInCall) it.voiceCountedThrough = endedAt
@@ -1593,7 +1625,23 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         scheduleTranslation(utteranceComplete = true)
         if (!hasContinuation) resetJob = viewModelScope.launch { delay(15000); if (state == "ended" && !hasContinuation) resetConversation() }
     }
-    private fun fail(message: String, needsKeySetup: Boolean = false) { finish(false); resetJob?.cancel(); state = "failed"; presentError(message, needsKeySetup) }
+    private fun fail(message: String, needsKeySetup: Boolean = false) {
+        val route = activeVoiceRoute
+        val current = session
+        val interruptedGemini = showsFinishSpeaking
+        if (interruptedGemini && route != null && isCurrent(route) && current != null &&
+            (interruptedRecord() == null || current.fragments.any { it.speaker == Speaker.user && it.text.isNotEmpty() }) &&
+            ConversationHistory.messages(current, 12).isNotEmpty()) {
+            interruptedCall = InterruptedCall(current.id, route, selectedTheme)
+        }
+        if (interruptedGemini) updateSession { it.endReason = "Connection failed" }
+        finish(false)
+        resetJob?.cancel()
+        state = "failed"
+        val display = if (interruptedGemini && canContinueInterruptedCall) localizedContext().getString(R.string.talk_gemini_disconnected)
+            else message
+        presentError(display, needsKeySetup)
+    }
     private fun fail(e: Throwable, @StringRes fallback: Int) {
         if (conversationProvider == ConversationProvider.PERSONAL_KEY && e is APIClient.APIException.Http)
             providerIssue = e.kind
@@ -1605,7 +1653,7 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
         resetRepair()
         clearContinuation()
         generation++; resetJob?.cancel(); actionJob?.cancel(); clearLookup(); assessmentJob?.cancel(); languageCheckJob?.cancel(); meanings.reset()
-        session = null; selectedTheme = null; topicResult = null; activeVoiceRoute = null
+        session = null; selectedTheme = null; topicResult = null; activeVoiceRoute = null; interruptedCall = null
         notice = null; working = false; state = "idle"; voiceSession = false
     }
     private fun command(kind: String, content: String, delegationID: String? = null): Boolean {
@@ -1634,6 +1682,9 @@ class TideEnglishViewModel(application: Application) : AndroidViewModel(applicat
     private fun handle(event: JsonObject) {
         if (session == null || !isRunning) return
         when (event["type"]?.jsonPrimitive?.content) {
+            "session.input.finish_availability" -> if (state == "active") {
+                canFinishSpeaking = event["available"]?.jsonPrimitive?.booleanOrNull == true
+            }
             "tideenglish.session.created" -> updateSession { it.providerID = (event["session"] as? JsonObject)?.get("id")?.jsonPrimitive?.content; it.voiceSeconds = 15.0 }
             "session.started" -> if (state == "connecting") {
                 continuationSession = null; continuationOwnerID = null; hasContinuation = false; continuationReady = false

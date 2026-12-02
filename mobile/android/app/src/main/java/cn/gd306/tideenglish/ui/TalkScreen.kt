@@ -96,6 +96,7 @@ internal fun TalkScreen(
     onOpenAccount: () -> Unit = {},
     microphoneMessage: String?,
     onMicrophone: () -> Unit,
+    onContinueInterrupted: () -> Unit,
     onOpenAppSettings: (() -> Unit)?,
     onSendTyped: (String) -> Unit,
     onLookup: (String, String) -> Unit,
@@ -315,6 +316,17 @@ internal fun TalkScreen(
         if (vm.conversationProvider == ConversationProvider.PERSONAL_KEY && vm.providerIssue != null && !vm.isRunning) {
             TideEnglishTextButton(onClick = onOpenAdvanced, modifier = Modifier.testTag("talk-open-advanced")) {
                 Text(stringResource(R.string.talk_review_openai_issue))
+            }
+        }
+        if (vm.canContinueInterruptedCall) {
+            TideEnglishTextButton(onClick = onContinueInterrupted) {
+                Text(stringResource(R.string.talk_continue_interrupted))
+            }
+        }
+        if (vm.showsFinishSpeaking) {
+            TideEnglishTextButton(onClick = vm::finishSpeaking, enabled = vm.canFinishSpeaking && !vm.isMuted,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("finish-speaking")) {
+                Text(stringResource(R.string.talk_done_speaking))
             }
         }
         if (vm.state == "active" || microphoneMessage != null) {

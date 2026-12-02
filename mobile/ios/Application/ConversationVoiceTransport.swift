@@ -17,6 +17,8 @@ import TideEnglishCore
     private enum Mode { case openAI, glm, gemini, system }
     private var mode: Mode = .openAI
     private var attempt = UUID()
+    var isGeminiLive: Bool { mode == .gemini }
+    func finishInput() { if isGeminiLive { gemini.finishInput() } }
     var isTurnBased: Bool { mode == .system }
     var canCaptureSpeech: Bool { !isTurnBased || system.canCaptureSpeech }
     var hasPendingInput: Bool { isTurnBased && system.hasPendingInput }
@@ -43,10 +45,15 @@ import TideEnglishCore
         system.onDegraded = { [weak self] in self?.onDegraded?($0) }
     }
     func connect(api: APIClient, instructions: String, history: [[String: Any]],
-                 hosted: HostedConnectRequest? = nil, locale: String, pauseSeconds: Int = 5, voiceMode: ModelVoiceMode = .automatic) async throws {
+                 hosted: HostedConnectRequest? = nil, locale: String, pauseSeconds: Int = 5,
+                 voiceMode: ModelVoiceMode = .automatic, requireGeminiLive: Bool = false) async throws {
         disconnect()
         let token = UUID(); attempt = token
         if hosted == nil { _ = try api.modelPolicy.requireChat(api.configuration) }
+        if requireGeminiLive {
+            guard hosted == nil, api.configuration.provider == .gemini, voiceMode == .automatic,
+                  api.modelPolicy.permitsNative(api.configuration) else { throw GeminiLiveTransport.CapabilityError.denied }
+        }
         if hosted == nil && (voiceMode == .device || !api.modelPolicy.permitsNative(api.configuration)) {
             mode = .system
             try await system.connect(locale: locale, pauseSeconds: pauseSeconds)
@@ -66,7 +73,8 @@ import TideEnglishCore
         } else if api.configuration.provider == .gemini {
             mode = .gemini
             do { try await gemini.connect(api: api, instructions: instructions, history: history) }
-            catch is GeminiLiveTransport.CapabilityError {
+            catch let error as GeminiLiveTransport.CapabilityError {
+                if requireGeminiLive { throw error }
                 try Task.checkCancellation()
                 guard attempt == token else { throw CancellationError() }
                 gemini.disconnect(); mode = .system

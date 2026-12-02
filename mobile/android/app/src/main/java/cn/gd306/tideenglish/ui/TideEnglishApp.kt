@@ -62,7 +62,7 @@ fun TideEnglishApp(
     onEmailAccount: (() -> Unit)? = null,
     emailAccountSummary: String? = null,
     microphoneMessage: String?,
-    onRequestMicrophone: (practice: Boolean) -> Unit,
+    onRequestMicrophone: (practice: Boolean, interrupted: Boolean) -> Unit,
     onOpenAppSettings: (() -> Unit)?,
     onExport: () -> Unit,
     onImport: () -> Unit,
@@ -92,11 +92,11 @@ fun TideEnglishApp(
         when (action) {
             CloudAction.StartVoice -> {
                 vm.cancelPractice()
-                if (!vm.needsMinuteAccess()) onRequestMicrophone(false)
+                if (!vm.needsMinuteAccess()) onRequestMicrophone(false, false)
             }
             CloudAction.StartPractice -> if (vm.confirmPractice()) {
                 if (vm.practiceNeedsModelSetup) vm.openPracticeKeySetup()
-                else if (!vm.needsMinuteAccess()) onRequestMicrophone(true)
+                else if (!vm.needsMinuteAccess()) onRequestMicrophone(true, false)
                 else vm.cancelPractice()
             }
             is CloudAction.RequestCorrection -> vm.requestCorrection(action.source)
@@ -185,6 +185,7 @@ fun TideEnglishApp(
                                 onOpenAccount = { onEmailAccount?.invoke() },
                                 microphoneMessage = microphoneMessage,
                                 onMicrophone = { withConsent(CloudAction.StartVoice) },
+                                onContinueInterrupted = { onRequestMicrophone(false, true) },
                                 onOpenAppSettings = onOpenAppSettings,
                                 onSendTyped = { text -> withConsent(CloudAction.SendTyped(text)) },
                                 onLookup = { word, sentence -> withConsent(CloudAction.Lookup(word, sentence)) },
@@ -276,14 +277,29 @@ fun TideEnglishApp(
             }
 
             vm.error?.let { message ->
+                val canResume = vm.canContinueInterruptedCall && message == stringResource(R.string.talk_gemini_disconnected)
                 AlertDialog(
                     onDismissRequest = vm::dismissError,
                     title = { Text(stringResource(R.string.error_dialog_title)) },
                     text = { Text(message) },
-                    confirmButton = { TideEnglishTextButton(onClick = vm::dismissError) { Text(stringResource(R.string.common_ok)) } },
-                    dismissButton = if (vm.errorNeedsKeySetup) ({
-                        TideEnglishTextButton(onClick = { vm.dismissError(); showSettings = true }) { Text(stringResource(R.string.error_go_to_settings)) }
-                    }) else null,
+                    confirmButton = {
+                        if (canResume) {
+                            TideEnglishTextButton(onClick = { vm.dismissError(); onRequestMicrophone(false, true) }) {
+                                Text(stringResource(R.string.talk_continue_interrupted))
+                            }
+                        } else TideEnglishTextButton(onClick = vm::dismissError) { Text(stringResource(R.string.common_ok)) }
+                    },
+                    dismissButton = when {
+                        canResume -> ({
+                            TideEnglishTextButton(onClick = vm::dismissError) { Text(stringResource(R.string.common_ok)) }
+                        })
+                        vm.errorNeedsKeySetup -> ({
+                            TideEnglishTextButton(onClick = { vm.dismissError(); showSettings = true }) {
+                                Text(stringResource(R.string.error_go_to_settings))
+                            }
+                        })
+                        else -> null
+                    },
                 )
             }
         }

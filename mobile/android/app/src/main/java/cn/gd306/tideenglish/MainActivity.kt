@@ -75,10 +75,13 @@ class MainActivity : ComponentActivity() {
             var microphonePermanentlyDenied by rememberSaveable { mutableStateOf(false) }
             var requestedMicrophone by rememberSaveable { mutableStateOf(false) }
             var requestedVoicePractice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+            var requestedVoiceContinuation by rememberSaveable { mutableStateOf(false) }
             fun completeVoiceStart() {
                 val practice = requestedVoicePractice ?: return
+                val interrupted = requestedVoiceContinuation
                 requestedVoicePractice = null
-                vm.start(practice) // Notification denial still permits a microphone foreground service.
+                requestedVoiceContinuation = false
+                vm.start(practice, interrupted) // Notification denial still permits a microphone foreground service.
             }
             val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
                 completeVoiceStart()
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     if (requestedVoicePractice == true) vm.cancelPractice()
                     requestedVoicePractice = null
+                    requestedVoiceContinuation = false
                     val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
                     microphonePermanentlyDenied = requestedMicrophone && !canAskAgain
                     microphoneMessage = if (microphonePermanentlyDenied) {
@@ -139,8 +143,9 @@ class MainActivity : ComponentActivity() {
                 onEmailAccount = if (emailAccount.enabled) ({ if (!vm.isRunning) showEmailAccount = true }) else null,
                 emailAccountSummary = emailState.email,
                 microphoneMessage = microphoneMessage,
-                onRequestMicrophone = { practice ->
+                onRequestMicrophone = { practice, interrupted ->
                     requestedVoicePractice = practice
+                    requestedVoiceContinuation = interrupted
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         microphoneMessage = null
                         startVoice()

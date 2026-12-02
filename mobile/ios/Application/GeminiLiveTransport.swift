@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 @preconcurrency import AVFoundation
 import TideEnglishCore
 
@@ -13,6 +14,8 @@ import TideEnglishCore
     var onFailure: ((String) -> Void)?
     private(set) var started = false
     private let audio = RealtimeAudioIO()
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Tide", category: "GeminiLive")
+    private var reportedFinishInput = false
     private var attempt = UUID()
     private var session: URLSession?
     private var socket: URLSessionWebSocketTask?
@@ -100,7 +103,10 @@ import TideEnglishCore
             else if let safe = error as? GeminiLiveProtocol.Failure { failure = mapped(safe) }
             else if error is TransportError || error is CapabilityError || error is CancellationError { failure = error }
             else { failure = classified((socket?.response as? HTTPURLResponse)?.statusCode) }
-            if attempt == token { disconnect() }
+            if attempt == token {
+                logFailure(error, stage: "setup")
+                disconnect()
+            }
             throw failure
         }
     }
@@ -161,7 +167,10 @@ import TideEnglishCore
                 try await write(entry.wire, to: socket)
                 guard attempt == token, self.socket === socket else { return }
                 if let command = entry.command { deliver(state.accept(command), token: token) }
-            } catch { fail(safeError(error, socket: socket), token: token); return }
+            } catch {
+                if attempt == token { logFailure(error, stage: "send") }
+                fail(safeError(error, socket: socket), token: token); return
+            }
         }
         if attempt == token { sendTask = nil }
     }
@@ -213,10 +222,14 @@ import TideEnglishCore
                     try flushDeferred(token: token)
                 }
             }
-        } catch { fail(safeError(error, socket: socket), token: token) }
+        } catch {
+            if attempt == token { logFailure(error, stage: resuming ? "resume" : "receive") }
+            fail(safeError(error, socket: socket), token: token)
+        }
     }
     private func deliver(_ update: GeminiLiveProtocol.Update, token: UUID) {
         guard attempt == token, started else { return }
+        reportFinishInputAvailability()
         if update.clearPlayback { audio.clearPlayback() }
         for event in update.events {
             guard attempt == token, started else { return }
@@ -244,12 +257,26 @@ import TideEnglishCore
         }
         audio.onFailure = { [weak self] in self?.fail(TransportError.audio, token: token) }
     }
+    func finishInput() {
+        guard started, !muted, !resuming, canProcess(), let frame = state.finishInput() else { return }
+        // The end marker follows queued audio, including the end of the learner's sentence.
+        guard enqueue(.init(wire: frame), token: attempt) else { fail(TransportError.overloaded, token: attempt); return }
+        reportFinishInputAvailability()
+    }
+    private func reportFinishInputAvailability() {
+        let available = started && !muted && !resuming && state.canFinishInput
+        guard available != reportedFinishInput else { return }
+        reportedFinishInput = available
+        onEvent?(["type": "session.input.finish_availability", "available": available])
+    }
     func mute(_ value: Bool) {
         muted = value; audio.mute(value || resuming)
+        state.setInputMuted(value)
         if value {
             queue.discardAudio()
-            if started, !resuming, !enqueue(.init(wire: ["realtimeInput": ["audioStreamEnd": true]]), token: attempt) { fail(TransportError.overloaded, token: attempt) }
+            if started, !resuming, !enqueue(.init(wire: GeminiLiveProtocol.audioStreamEnd), token: attempt) { fail(TransportError.overloaded, token: attempt) }
         }
+        reportFinishInputAvailability()
     }
     func close() {
         guard started else { disconnect(); return }
@@ -257,7 +284,7 @@ import TideEnglishCore
         disconnect(); onEvent?(["type": "session.closed", "usage": ["seconds": seconds]])
     }
     func disconnect() {
-        attempt = UUID(); started = false
+        attempt = UUID(); started = false; reportedFinishInput = false
         let continuation = startupContinuation; startupContinuation = nil
         continuation?.resume(throwing: CancellationError())
         timeoutTask?.cancel(); timeoutTask = nil
@@ -285,6 +312,15 @@ import TideEnglishCore
         return TransportError.service(failure)
     }
     private func classified(_ status: Int?) -> Error { mapped(GeminiLiveProtocol.failure(status: status, started: started)) }
+    private func logFailure(_ error: Error, stage: String) {
+        guard !(error is CancellationError) else { return }
+        let network = error as NSError
+        let code = network.domain == NSURLErrorDomain ? network.code : 0
+        let http = (socket?.response as? HTTPURLResponse)?.statusCode ?? 0
+        let close = socket?.closeCode.rawValue ?? 0
+        let reason = (error as? GeminiLiveProtocol.Failure).map { String(describing: $0) } ?? "transport"
+        logger.notice("stage=\(stage, privacy: .public) reason=\(reason, privacy: .public) http=\(http) websocket=\(close) network=\(code)")
+    }
     private func safeError(_ error: Error, socket: URLSessionWebSocketTask) -> Error {
         if let failure = error as? GeminiLiveProtocol.Failure { return mapped(failure) }
         if error is TransportError || error is CapabilityError || error is CancellationError { return error }
